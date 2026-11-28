@@ -3,7 +3,6 @@
 Provider payloads and credentials are never logged. An ambiguous write is not retried.
 """
 import base64
-import hashlib
 import json
 import os
 from pathlib import Path

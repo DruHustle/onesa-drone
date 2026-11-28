@@ -10,6 +10,7 @@ import base64
 import datetime as dt
 import hashlib
 from html.parser import HTMLParser
+import importlib
 import json
 import os
 from pathlib import Path, PurePosixPath
@@ -28,8 +29,10 @@ from xml.etree import ElementTree as ET
 import zipfile
 
 sys.dont_write_bytecode = True
-import ci_gate
-import source_guard
+# Load local helpers only after disabling bytecode writes: the source guard must
+# not create untracked files in the checkout it verifies.
+ci_gate = importlib.import_module("ci_gate")
+source_guard = importlib.import_module("source_guard")
 
 ROOT = Path(__file__).resolve().parents[2]
 SECRET_NAMES = {
