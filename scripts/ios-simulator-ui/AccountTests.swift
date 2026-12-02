@@ -516,19 +516,14 @@ final class AccountTests: XCTestCase {
             accountHeading.exists && signInButton.exists && signInButton.isEnabled && signInButton.isHittable
         }), "Account sign-in is ready")
         checkpoint("account-screen-ready")
-        signInGeometry("before")
-        // A synthesized accessibility activation left this React Native control
-        // enabled on screen with zero starts at the fixture. Deliver one native
-        // touch inside the visible button, as a person would.
-        let visibleButton = signInButton.frame.intersection(app.frame)
-        _ = try XCTUnwrap(!visibleButton.isEmpty && !visibleButton.isNull ? true : nil,
-                          "Sign-in button has a visible touch target")
-        let center = CGVector(dx: visibleButton.midX - app.frame.minX,
-                              dy: visibleButton.midY - app.frame.minY)
         let previous = (role == "admin" ? 2 : 0) + (warm ? 1 : 0)
+        checkpoint("start-receipt-requested")
         let before = try await receivedStartAttempts()
         _ = try XCTUnwrap(before == previous ? true : nil, "No unexpected native sign-in attempt")
-        app.coordinate(withNormalizedOffset: .zero).withOffset(center).tap()
+        // Use a native touch on the hittable button. Avoid re-querying the
+        // accessibility tree for diagnostic geometry before the first touch.
+        checkpoint("sign-in-touch-requested")
+        signInButton.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5)).tap()
         checkpoint("sign-in-tapped")
         var observed = try await awaitStart(after: previous, seconds: 8)
         // XCTest can lose a tap while React Native settles the screen. Retry
