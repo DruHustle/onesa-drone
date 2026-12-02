@@ -68,3 +68,7 @@ waiting (0), before consent touch (1), consent dismissed (2), and failed wait (3
 No observed text, URL, hierarchy, screenshot or error description is published.
 When the verified OS consent prompt remains visible, failure reporting does not
 query the covered browser tree; the original account assertion still fails.
+
+## Locked iOS dependency transport
+
+The 2 December 2026 dev run 46908024087 failed on an upstream React Native 0.88.1 release archive transfer (curl exit 56), before iOS compilation. All iOS pod-install paths now use `install-pods.sh`, which validates the installed version against the package lock and scopes bounded transfer recovery to official, exact-version React Native prebuilt archives. It does not retry the whole workflow, switch build configurations, suppress checksum failures, or alter unrelated pod traffic. The unsigned hosted qualification caches only the four core/dependencies debug/release archives using the exact lockfile and runner architecture; React Native still validates cached bytes. Protected release preparation does not restore this Actions cache. `node --test scripts/test_rn_curl.mjs` verifies routing and failure preservation. Actual Xcode qualification remains required.

@@ -53,6 +53,7 @@ jobs:
         run: .venv311/bin/python -m pytest -q
       - name: Build and scan dependencies
         run: |
+          node --test scripts/test_rn_curl.mjs
           node --test scripts/test_vercel_package.mjs
           node --test scripts/release/vercel_transport_guard.test.cjs
           node --test scripts/release/probe_policy.test.mjs
@@ -233,6 +234,22 @@ jobs:
         run: npm ci --ignore-scripts --no-audit --no-fund
       - name: Generate iOS sources from the locked local Expo template
         run: python3 -m scripts.mobile_native_compile prepare --platform ios --output "$RUNNER_TEMP/drone-native-ios"
+      - name: Identify the exact React Native cache inputs
+        id: rn-version
+        working-directory: frontend/drone/mobile
+        run: |
+          version=$(node -p 'require("./package-lock.json").packages["node_modules/react-native"].version')
+          [[ "$version" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]]
+          echo "version=$version" >> "$GITHUB_OUTPUT"
+      - name: Cache only upstream React Native prebuilt archives
+        uses: actions/cache@668228422ae6a00e4ad889ee87cd7109ec5666a7 # v5.0.4
+        with:
+          path: |
+            ~/Library/Caches/ReactNative/reactnative-core-${{ steps.rn-version.outputs.version }}-debug.tar.gz
+            ~/Library/Caches/ReactNative/reactnative-core-${{ steps.rn-version.outputs.version }}-release.tar.gz
+            ~/Library/Caches/ReactNative/reactnative-dependencies-${{ steps.rn-version.outputs.version }}-debug.tar.gz
+            ~/Library/Caches/ReactNative/reactnative-dependencies-${{ steps.rn-version.outputs.version }}-release.tar.gz
+          key: drone-rn-ios-v1-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('frontend/drone/mobile/package-lock.json') }}
       - name: Record native toolchain and resolve local module pods
         working-directory: frontend/drone/mobile
         run: |

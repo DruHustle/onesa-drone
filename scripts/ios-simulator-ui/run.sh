@@ -8,7 +8,7 @@ case "${1:-}" in
     cd "$mobile"
     hook='require File.expand_path("../../../../scripts/ios-simulator-ui/target", __dir__)'
     if ! grep -Fxq "$hook" ios/Podfile; then printf '\n%s\n' "$hook" >> ios/Podfile; fi
-    pod install --project-directory=ios
+    "$repo/scripts/ios-simulator-ui/install-pods.sh"
     exit 0
     ;;
   test) mode=planner ;;

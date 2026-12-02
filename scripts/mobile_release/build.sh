@@ -47,7 +47,7 @@ case "$action" in
     if [[ "$platform" == ios ]]; then
       cd "$mobile"
       if [[ -f ios/Podfile ]]; then
-        pod install --project-directory=ios
+        "$root/scripts/ios-simulator-ui/install-pods.sh"
         checkpoint pods
       fi
       # The app-target signing editor uses the same xcodeproj dependency as CocoaPods.
