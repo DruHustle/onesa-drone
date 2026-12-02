@@ -21,8 +21,8 @@ from scripts.ci_manifests import source_binding
 
 ROOT = Path(__file__).resolve().parents[1]
 MOBILE_PATH = Path("frontend/drone/mobile")
-EXPO_VERSION = "58.1.0"
-TEMPLATE_SHA256 = "de19f677e97fcac7d9b1f9d9459fc5533ad0501882f5276aca10814c50019100"
+EXPO_VERSION = "58.1.1"
+TEMPLATE_SHA256 = "055352125e3b570b48ba51915c9e76a795601d2e6eee0ef0ef356f5627abc078"
 GRADLE_VERSION = "9.4.1"
 GRADLE_NETWORK_TIMEOUT_MS = 60000
 # https://services.gradle.org/distributions/gradle-9.4.1-bin.zip.sha256
