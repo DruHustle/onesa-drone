@@ -4,7 +4,7 @@ import tempfile
 from pathlib import Path
 
 from scripts.ios_account_diagnostics import summarize
-from scripts.acceptance.native_start_diagnostics import read_start_diagnostics
+from scripts.acceptance.native_start_diagnostics import read_service_start_failure, read_start_diagnostics
 
 
 class IOSAccountDiagnosticsTests(unittest.TestCase):
@@ -135,6 +135,24 @@ ONESA_ACCOUNT_STATE person@example.test:cold:app-foreground
                     self.assertEqual(read_start_diagnostics(path), {"status": "invalid-diagnostics"})
             path.write_text("private" * 1000)
             self.assertEqual(read_start_diagnostics(path), {"status": "invalid-diagnostics"})
+
+    def test_service_startup_diagnostics_publish_only_fixed_categories(self):
+        failures = {
+            "address-in-use": "[Errno 98] address already in use",
+            "tls-verification": "psycopg.OperationalError: certificate verify failed",
+            "database-connection": "psycopg.OperationalError: connection refused",
+            "dependency-import": "ModuleNotFoundError: private module",
+            "application-startup": "Application startup failed. Exiting.",
+            "unclassified": "unexpected exception",
+        }
+        with tempfile.TemporaryDirectory() as directory:
+            path = Path(directory) / "fixture.log"
+            self.assertEqual(read_service_start_failure(path), "unavailable")
+            for category, failure in failures.items():
+                with self.subTest(category=category):
+                    path.write_text("address already in use\n" + "x" * 20_000 + "\n" + failure +
+                                    "\npostgresql://fixture:synthetic-secret@localhost/example\n")
+                    self.assertEqual(read_service_start_failure(path), category)
 
     def test_existing_account_failure_flags_survive_sanitization(self):
         flags = ["interrupted-visible", "callback-unconfirmed-visible", "invalid-account-visible", "reconnect-visible",

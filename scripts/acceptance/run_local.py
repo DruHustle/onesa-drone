@@ -20,7 +20,7 @@ from cryptography.fernet import Fernet
 from cryptography.hazmat.primitives.asymmetric import rsa
 from loopback_tls import loopback_certificates
 from expire_native_session import verify_native_audit
-from native_start_diagnostics import read_start_diagnostics
+from native_start_diagnostics import read_service_start_failure, read_start_diagnostics
 
 scripts = Path(__file__).resolve().parent
 parser = argparse.ArgumentParser(
@@ -193,10 +193,11 @@ def up(resources, label, args, cwd, extra=None):
     return p
 
 
-def ready(port, p):
+def ready(port, p, *, startup_log=None):
     for i in range(200):
         if p.poll() is not None:
-            raise RuntimeError(f"service {port} exited {p.returncode}")
+            category = f" ({read_service_start_failure(startup_log)})" if startup_log else ""
+            raise RuntimeError(f"service {port} exited {p.returncode}{category}")
         try:
             with socket.create_connection(("127.0.0.1", port), 0.2):
                 return
@@ -417,7 +418,7 @@ with contextlib.ExitStack() as resources:
         drone,
         drone_env,
     )
-    ready(58400, p)
+    ready(58400, p, startup_log=temp / "drone-api.log")
     p = up(
         resources,
         "frontend-tls",
