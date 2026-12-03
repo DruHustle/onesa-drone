@@ -1,4 +1,47 @@
+import Security
 import XCTest
+
+// The receipt client belongs only to the XCTest bundle. Safari and the
+// installed product still validate the fixture through the simulator keychain.
+private final class FixtureSessionDelegate: NSObject, URLSessionTaskDelegate, @unchecked Sendable {
+    private let caDER: Data
+
+    init(caDER: Data) {
+        self.caDER = caDER
+    }
+
+    func urlSession(
+        _ session: URLSession,
+        didReceive challenge: URLAuthenticationChallenge,
+        completionHandler: @escaping (URLSession.AuthChallengeDisposition, URLCredential?) -> Void
+    ) {
+        let space = challenge.protectionSpace
+        guard space.authenticationMethod == NSURLAuthenticationMethodServerTrust,
+              space.host == "127.0.0.1", space.port == 54844,
+              let trust = space.serverTrust,
+              let ca = SecCertificateCreateWithData(nil, caDER as CFData),
+              SecTrustSetPolicies(trust, SecPolicyCreateSSL(true, "127.0.0.1" as CFString)) == errSecSuccess,
+              SecTrustSetAnchorCertificates(trust, [ca] as CFArray) == errSecSuccess,
+              SecTrustSetAnchorCertificatesOnly(trust, true) == errSecSuccess,
+              SecTrustSetNetworkFetchAllowed(trust, false) == errSecSuccess,
+              SecTrustEvaluateWithError(trust, nil) else {
+            completionHandler(.cancelAuthenticationChallenge, nil)
+            return
+        }
+        completionHandler(.useCredential, URLCredential(trust: trust))
+    }
+
+    func urlSession(
+        _ session: URLSession,
+        task: URLSessionTask,
+        willPerformHTTPRedirection response: HTTPURLResponse,
+        newRequest request: URLRequest,
+        completionHandler: @escaping (URLRequest?) -> Void
+    ) {
+        // The fixture control key is valid only on the original HTTPS origin.
+        completionHandler(nil)
+    }
+}
 
 final class AccountTests: XCTestCase {
     @MainActor private lazy var app = XCUIApplication()
@@ -318,33 +361,36 @@ final class AccountTests: XCTestCase {
     }
 
     @MainActor private func fixtureData(for request: URLRequest) async throws -> (Data, URLResponse) {
-        // These receipts are served by the disposable simulator fixture on the
-        // Mac host. Do not inherit a system proxy: some CI macOS images route
-        // loopback URLSession traffic through the corporate HTTP proxy even
-        // though the app's local API requests correctly bypass it.
+        let anchor = try XCTUnwrap(
+            ProcessInfo.processInfo.environment["ONESA_FIXTURE_CA_DER"].flatMap { Data(base64Encoded: $0) },
+            "Disposable fixture CA is available to XCTest"
+        )
         let configuration = URLSessionConfiguration.ephemeral
         configuration.timeoutIntervalForRequest = request.timeoutInterval
         configuration.timeoutIntervalForResource = request.timeoutInterval + 3
-        configuration.connectionProxyDictionary = [:]
-        let session = URLSession(configuration: configuration)
+        // Specify disabled proxy settings for the private loopback connection.
+        configuration.connectionProxyDictionary = [
+            "HTTPEnable": 0, "HTTPSEnable": 0, "SOCKSEnable": 0,
+            "ProxyAutoConfigEnable": 0, "ProxyAutoDiscoveryEnable": 0,
+        ]
+        let session = URLSession(
+            configuration: configuration, delegate: FixtureSessionDelegate(caDER: anchor), delegateQueue: nil
+        )
         defer { session.invalidateAndCancel() }
         do {
             return try await session.data(for: request)
-        } catch let error as URLError {
-            switch error.code {
-            case .timedOut: checkpoint("fixture-transport-timeout")
-            case .networkConnectionLost: checkpoint("fixture-transport-disconnected")
-            case .cannotConnectToHost: checkpoint("fixture-transport-connect")
-            default:
-                checkpoint("fixture-transport-other")
-                throw error
+        } catch {
+            let category: String
+            switch (error as? URLError)?.code {
+            case .timedOut: category = "timeout"
+            case .cannotConnectToHost, .networkConnectionLost, .notConnectedToInternet: category = "connection"
+            case .secureConnectionFailed, .serverCertificateHasBadDate, .serverCertificateUntrusted,
+                 .serverCertificateHasUnknownRoot, .serverCertificateNotYetValid: category = "tls"
+            case .cancelled, .userCancelledAuthentication: category = "cancelled"
+            default: category = "other"
             }
-            // Re-read a current receipt before deciding whether the browser
-            // acted. Never retry the session expiry POST or submit a form here.
-            guard request.httpMethod == "GET" else { throw error }
-            checkpoint("fixture-read-retry")
-            try await Task.sleep(nanoseconds: 250_000_000)
-            return try await session.data(for: request)
+            print("ONESA_ACCOUNT_FIXTURE_TRANSPORT \(scenario):\(category)")
+            throw error
         }
     }
 
@@ -533,19 +579,15 @@ final class AccountTests: XCTestCase {
             accountHeading.exists && signInButton.exists && signInButton.isEnabled && signInButton.isHittable
         }), "Account sign-in is ready")
         checkpoint("account-screen-ready")
-        signInGeometry("before")
-        // A synthesized accessibility activation left this React Native control
-        // enabled on screen with zero starts at the fixture. Deliver one native
-        // touch inside the visible button, as a person would.
-        let visibleButton = signInButton.frame.intersection(app.frame)
-        _ = try XCTUnwrap(!visibleButton.isEmpty && !visibleButton.isNull ? true : nil,
-                          "Sign-in button has a visible touch target")
-        let center = CGVector(dx: visibleButton.midX - app.frame.minX,
-                              dy: visibleButton.midY - app.frame.minY)
         let previous = (role == "admin" ? 2 : 0) + (warm ? 1 : 0)
+        checkpoint("start-receipt-requested")
         let before = try await receivedStartAttempts()
         _ = try XCTUnwrap(before == previous ? true : nil, "No unexpected native sign-in attempt")
-        app.coordinate(withNormalizedOffset: .zero).withOffset(center).tap()
+        // This button is already hittable and uniquely identified by its label.
+        // Use the element tap instead of acquiring a separate normalized-coordinate
+        // hit point, where the hosted driver stopped during the cold admin flow.
+        checkpoint("sign-in-touch-requested")
+        signInButton.tap()
         checkpoint("sign-in-tapped")
         var observed = try await awaitStart(after: previous, seconds: 8)
         // XCTest can lose a tap while React Native settles the screen. Retry

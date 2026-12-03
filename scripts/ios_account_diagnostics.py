@@ -11,10 +11,10 @@ def summarize(text):
     checkpoints = []
     for role, state, phase in re.findall(
         r"ONESA_ACCOUNT_CHECKPOINT (member|admin):(cold|warm):"
-        r"(start|account-screen-ready|sign-in-tapped|consent-tapped|consent-retried|consent-dismissed|browser-wait-failed|browser-ready|credentials-filled|mfa-visible|submitted|"
+        r"(start|account-screen-ready|start-receipt-requested|sign-in-touch-requested|sign-in-tapped|"
+        r"consent-tapped|consent-retried|consent-dismissed|browser-wait-failed|browser-ready|credentials-filled|mfa-visible|submitted|"
         r"unexpected-credential-route|interaction-not-observed|retry-visible-form-touch|retry-unobserved-start-touch|"
-        r"fixture-read-retry|fixture-transport-timeout|fixture-transport-disconnected|fixture-transport-connect|fixture-transport-other|"
-        r"identity-returned|private-planner-open|keychain-restored|central-logout)\b", text
+        r"identity-returned|private-planner-open|keychain-restored|central-logout)(?![\w-])", text
     ):
         value = f"{role}:{state}:{phase}"
         if value not in checkpoints:
@@ -52,6 +52,15 @@ def summarize(text):
             states.append(value)
     result = {"checkpoints": checkpoints, "categories": categories or ["unclassified-failure"],
               "account_test_source_lines": lines}
+    transport = re.findall(
+        r"^ONESA_ACCOUNT_FIXTURE_TRANSPORT (member|admin):(cold|warm):"
+        r"(timeout|connection|tls|cancelled|other)(?=\r?$)",
+        text, re.MULTILINE,
+    )
+    if transport:
+        result["fixture_transport_failures"] = [
+            ":".join(event) for event in list(dict.fromkeys(transport))[:12]
+        ]
     if states:
         result["observed_states"] = states
     frames = []

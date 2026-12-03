@@ -84,7 +84,28 @@ def execute(args, cwd, extra=None):
 
 
 def verify_fixture_control_denials(origin, key, ca, *, exhausted=False):
+    class NoRedirect(urllib.request.HTTPRedirectHandler):
+        def redirect_request(self, *_):
+            return None
+
     context = ssl.create_default_context(cafile=str(ca))
+    client = urllib.request.build_opener(
+        urllib.request.ProxyHandler({}), urllib.request.HTTPSHandler(context=context), NoRedirect(),
+    )
+    if not exhausted:
+        request = urllib.request.Request(
+            origin + "/__onesa_fixture/start-receipt",
+            headers={"x-onesa-fixture-control": key},
+        )
+        try:
+            with client.open(request, timeout=5) as response:
+                receipt = json.loads(response.read(256))
+                ready = response.status == 200 and receipt == {"attempts": 0} and type(receipt["attempts"]) is int
+        except (OSError, ValueError):
+            raise RuntimeError("Initial native fixture receipt unavailable on host loopback") from None
+        if not ready:
+            raise RuntimeError("Initial native fixture receipt must contain zero attempts")
+        print("PASS initial native fixture receipt on host loopback", flush=True)
     headers = {"x-onesa-fixture-control": key, "x-onesa-fixture-role": "member"}
     attempts = [("POST", {"x-onesa-fixture-control": key}, None)] if exhausted else [
         ("POST", {}, None),
@@ -96,7 +117,7 @@ def verify_fixture_control_denials(origin, key, ca, *, exhausted=False):
         request = urllib.request.Request(origin + "/__onesa_fixture/expire-product-session", method=method,
                                          headers=request_headers, data=data)
         try:
-            with urllib.request.urlopen(request, context=context, timeout=5) as response:
+            with client.open(request, timeout=5) as response:
                 status = response.status
         except urllib.error.HTTPError as error:
             status = error.code
