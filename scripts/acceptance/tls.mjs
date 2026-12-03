@@ -74,10 +74,14 @@ function recordNativeCredentialRoute(req, url) {
   }
   saveNativeAudit();
 }
-for (const [port, target] of [
-  [54843, 58300],
-  [54844, 58400],
-]) {
+const listeners = [
+  ["127.0.0.1", 54843, 58300],
+  ["127.0.0.1", 54844, 58400],
+];
+// The iOS system browser opens Portal's literal localhost origin and may
+// choose ::1. Bind that address explicitly, never a wildcard interface.
+if (process.env.ONESA_IOS_PORTAL_IPV6 === "1") listeners.push(["::1", 54843, 58300]);
+for (const [host, port, target] of listeners) {
   https
     .createServer(tls, async (req, res) => {
       const url = new URL(req.url, "https://localhost");
@@ -355,5 +359,5 @@ for (const [port, target] of [
       });
       req.pipe(proxy);
     })
-    .listen(port, "127.0.0.1");
+    .listen(port, host);
 }

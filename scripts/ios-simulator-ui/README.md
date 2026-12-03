@@ -47,6 +47,10 @@ observations and bounded Foundation error codes. Before teardown the host reads
 the fixture receipt again and checks Portal and Drone database readiness. The
 published summary omits request, certificate and exception details.
 
+Portal's iOS browser origin uses `localhost`. The local fixture serves it on
+both `127.0.0.1` and `::1`, and the host verifies the IPv6 listener with the
+generated CA and `localhost` hostname before the simulator starts.
+
 The harness checks SpringBoard's localhost sign-in alert before and after each
 browser accessibility lookup. Once the alert appears, it gives the exact enabled,
 hittable Continue control ten seconds to become actionable. Each tap uses that

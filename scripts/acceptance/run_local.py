@@ -107,6 +107,20 @@ def fixture_start_attempts(client, origin, key):
         return receipt["attempts"]
 
 
+def verify_ios_portal_ipv6(ca, process):
+    context = ssl.create_default_context(cafile=str(ca))
+    try:
+        # Connect to the exact IPv6 listener while verifying Portal's existing
+        # localhost TLS host identity. An IPv4 fallback would hide this check.
+        with socket.create_connection(("::1", 54843), timeout=5) as transport:
+            with context.wrap_socket(transport, server_hostname="localhost"):
+                if process.poll() is not None:
+                    raise OSError("Fixture frontend stopped")
+    except OSError:
+        raise RuntimeError("The iOS Portal fixture's IPv6 TLS listener is unavailable") from None
+    report("PASS iOS Portal fixture localhost TLS on IPv6 loopback")
+
+
 def verify_fixture_control_denials(origin, key, ca, *, exhausted=False):
     client = fixture_client(ca)
     if not exhausted:
@@ -411,6 +425,7 @@ with contextlib.ExitStack() as resources:
         temp,
         {
             "STATIC": str(drone / "frontend/dist"),
+            "ONESA_IOS_PORTAL_IPV6": "1" if args.native_ui == "ios" else "",
             "ONESA_NATIVE_AUDIT_PATH": str(temp / "native-route-audit.json") if args.native_ui else "",
             "ONESA_NATIVE_START_DIAGNOSTICS_PATH": str(temp / "native-start-diagnostics.json") if args.native_ui else "",
             "ONESA_NATIVE_CONTROL_KEY": native_control_key if args.native_ui else "",
@@ -429,6 +444,8 @@ with contextlib.ExitStack() as resources:
     )
     ready(54843, p)
     ready(54844, p)
+    if args.native_ui == "ios":
+        verify_ios_portal_ipv6(ca, p)
     report(
         "Running the Portal account component and API proxy, Drone web build, and both independent APIs over loopback TLS."
     )
