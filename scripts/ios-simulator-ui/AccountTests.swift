@@ -520,10 +520,11 @@ final class AccountTests: XCTestCase {
         checkpoint("start-receipt-requested")
         let before = try await receivedStartAttempts()
         _ = try XCTUnwrap(before == previous ? true : nil, "No unexpected native sign-in attempt")
-        // Use a native touch on the hittable button. Avoid re-querying the
-        // accessibility tree for diagnostic geometry before the first touch.
+        // This button is already hittable and uniquely identified by its label.
+        // Use the element tap instead of acquiring a separate normalized-coordinate
+        // hit point, where the hosted driver stopped during the cold admin flow.
         checkpoint("sign-in-touch-requested")
-        signInButton.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5)).tap()
+        signInButton.tap()
         checkpoint("sign-in-tapped")
         var observed = try await awaitStart(after: previous, seconds: 8)
         // XCTest can lose a tap while React Native settles the screen. Retry
