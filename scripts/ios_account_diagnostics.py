@@ -61,6 +61,24 @@ def summarize(text):
         result["fixture_transport_failures"] = [
             ":".join(event) for event in list(dict.fromkeys(transport))[:12]
         ]
+    trust = re.findall(
+        r"^ONESA_ACCOUNT_FIXTURE_TLS (member|admin):(cold|warm):"
+        r"(unexpected-challenge|rejected|verified)(?=\r?$)", text, re.MULTILINE,
+    )
+    if trust:
+        result["fixture_trust_observations"] = [":".join(event) for event in list(dict.fromkeys(trust))[:12]]
+    code_limits = {"url": (-3000, -1), "posix": (1, 255), "osstatus": (-100000, -1), "other": (0, 0)}
+    errors = []
+    for role, state, source, domain, raw_code in re.findall(
+        r"^ONESA_ACCOUNT_FIXTURE_ERROR (member|admin):(cold|warm):(primary|underlying):"
+        r"(url|posix|osstatus|other):(0|-?[1-9][0-9]{0,5})(?=\r?$)", text, re.MULTILINE,
+    ):
+        code = int(raw_code)
+        low, high = code_limits[domain]
+        if low <= code <= high:
+            errors.append(f"{role}:{state}:{source}:{domain}:{code}")
+    if errors:
+        result["fixture_error_codes"] = list(dict.fromkeys(errors))[:12]
     if states:
         result["observed_states"] = states
     frames = []

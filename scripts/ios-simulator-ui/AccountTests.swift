@@ -5,9 +5,11 @@ import XCTest
 // installed product still validate the fixture through the simulator keychain.
 private final class FixtureSessionDelegate: NSObject, URLSessionTaskDelegate, @unchecked Sendable {
     private let caDER: Data
+    private let scenario: String
 
-    init(caDER: Data) {
+    init(caDER: Data, scenario: String) {
         self.caDER = caDER
+        self.scenario = scenario
     }
 
     func urlSession(
@@ -18,16 +20,22 @@ private final class FixtureSessionDelegate: NSObject, URLSessionTaskDelegate, @u
         let space = challenge.protectionSpace
         guard space.authenticationMethod == NSURLAuthenticationMethodServerTrust,
               space.host == "127.0.0.1", space.port == 54844,
-              let trust = space.serverTrust,
-              let ca = SecCertificateCreateWithData(nil, caDER as CFData),
+              let trust = space.serverTrust else {
+            print("ONESA_ACCOUNT_FIXTURE_TLS \(scenario):unexpected-challenge")
+            completionHandler(.cancelAuthenticationChallenge, nil)
+            return
+        }
+        guard let ca = SecCertificateCreateWithData(nil, caDER as CFData),
               SecTrustSetPolicies(trust, SecPolicyCreateSSL(true, "127.0.0.1" as CFString)) == errSecSuccess,
               SecTrustSetAnchorCertificates(trust, [ca] as CFArray) == errSecSuccess,
               SecTrustSetAnchorCertificatesOnly(trust, true) == errSecSuccess,
               SecTrustSetNetworkFetchAllowed(trust, false) == errSecSuccess,
               SecTrustEvaluateWithError(trust, nil) else {
+            print("ONESA_ACCOUNT_FIXTURE_TLS \(scenario):rejected")
             completionHandler(.cancelAuthenticationChallenge, nil)
             return
         }
+        print("ONESA_ACCOUNT_FIXTURE_TLS \(scenario):verified")
         completionHandler(.useCredential, URLCredential(trust: trust))
     }
 
@@ -40,6 +48,15 @@ private final class FixtureSessionDelegate: NSObject, URLSessionTaskDelegate, @u
     ) {
         // The fixture control key is valid only on the original HTTPS origin.
         completionHandler(nil)
+    }
+}
+
+private func fixtureErrorCode(_ error: NSError) -> String {
+    switch error.domain {
+    case NSURLErrorDomain where (-3000 ... -1).contains(error.code): return "url:\(error.code)"
+    case NSPOSIXErrorDomain where (1 ... 255).contains(error.code): return "posix:\(error.code)"
+    case NSOSStatusErrorDomain where (-100_000 ... -1).contains(error.code): return "osstatus:\(error.code)"
+    default: return "other:0"
     }
 }
 
@@ -374,7 +391,8 @@ final class AccountTests: XCTestCase {
             "ProxyAutoConfigEnable": 0, "ProxyAutoDiscoveryEnable": 0,
         ]
         let session = URLSession(
-            configuration: configuration, delegate: FixtureSessionDelegate(caDER: anchor), delegateQueue: nil
+            configuration: configuration,
+            delegate: FixtureSessionDelegate(caDER: anchor, scenario: scenario), delegateQueue: nil
         )
         defer { session.invalidateAndCancel() }
         do {
@@ -390,6 +408,11 @@ final class AccountTests: XCTestCase {
             default: category = "other"
             }
             print("ONESA_ACCOUNT_FIXTURE_TRANSPORT \(scenario):\(category)")
+            let failure = error as NSError
+            print("ONESA_ACCOUNT_FIXTURE_ERROR \(scenario):primary:\(fixtureErrorCode(failure))")
+            if let cause = failure.userInfo[NSUnderlyingErrorKey] as? NSError {
+                print("ONESA_ACCOUNT_FIXTURE_ERROR \(scenario):underlying:\(fixtureErrorCode(cause))")
+            }
             throw error
         }
     }

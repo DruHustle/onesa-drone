@@ -83,27 +83,38 @@ def execute(args, cwd, extra=None):
         raise RuntimeError(f"Local setup failed in {Path(args[0]).name} (exit {result.returncode})")
 
 
-def verify_fixture_control_denials(origin, key, ca, *, exhausted=False):
+def fixture_client(ca):
     class NoRedirect(urllib.request.HTTPRedirectHandler):
         def redirect_request(self, *_):
             return None
 
     context = ssl.create_default_context(cafile=str(ca))
-    client = urllib.request.build_opener(
+    return urllib.request.build_opener(
         urllib.request.ProxyHandler({}), urllib.request.HTTPSHandler(context=context), NoRedirect(),
     )
+
+
+def fixture_start_attempts(client, origin, key):
+    request = urllib.request.Request(
+        origin + "/__onesa_fixture/start-receipt",
+        headers={"x-onesa-fixture-control": key},
+    )
+    with client.open(request, timeout=5) as response:
+        receipt = json.loads(response.read(256))
+        if (response.status != 200 or not isinstance(receipt, dict) or set(receipt) != {"attempts"}
+                or type(receipt["attempts"]) is not int or not 0 <= receipt["attempts"] <= 999):
+            raise ValueError("Invalid fixture start receipt")
+        return receipt["attempts"]
+
+
+def verify_fixture_control_denials(origin, key, ca, *, exhausted=False):
+    client = fixture_client(ca)
     if not exhausted:
-        request = urllib.request.Request(
-            origin + "/__onesa_fixture/start-receipt",
-            headers={"x-onesa-fixture-control": key},
-        )
         try:
-            with client.open(request, timeout=5) as response:
-                receipt = json.loads(response.read(256))
-                ready = response.status == 200 and receipt == {"attempts": 0} and type(receipt["attempts"]) is int
+            native_attempts = fixture_start_attempts(client, origin, key)
         except (OSError, ValueError):
             raise RuntimeError("Initial native fixture receipt unavailable on host loopback") from None
-        if not ready:
+        if native_attempts != 0:
             raise RuntimeError("Initial native fixture receipt must contain zero attempts")
         print("PASS initial native fixture receipt on host loopback", flush=True)
     headers = {"x-onesa-fixture-control": key, "x-onesa-fixture-role": "member"}
@@ -124,6 +135,29 @@ def verify_fixture_control_denials(origin, key, ca, *, exhausted=False):
         if status != 404:
             raise RuntimeError("Native fixture control scope guard failed")
     print("PASS native fixture control " + ("refuses third expiry" if exhausted else "rejects missing key, wrong role, GET and bodies"), flush=True)
+
+
+def report_ios_fixture_health(ca, key):
+    try:
+        client = fixture_client(ca)
+    except (OSError, ValueError):
+        report("ONESA_NATIVE_FIXTURE_HOST_AFTER_FAILURE unavailable")
+        return
+    try:
+        attempts = fixture_start_attempts(client, drone_origin, key)
+        report(f"ONESA_NATIVE_FIXTURE_HOST_AFTER_FAILURE available:{attempts}")
+    except (OSError, ValueError):
+        report("ONESA_NATIVE_FIXTURE_HOST_AFTER_FAILURE unavailable")
+    # These direct loopback readiness handlers query each fixture database.
+    for service, port in (("portal", 58300), ("drone", 58400)):
+        healthy = False
+        try:
+            with client.open(f"http://127.0.0.1:{port}/api/v1/ready", timeout=5) as response:
+                payload = json.loads(response.read(256))
+                healthy = response.status == 200 and isinstance(payload, dict) and payload.get("status") == "ready"
+        except (OSError, ValueError):
+            pass
+        report(f"ONESA_NATIVE_FIXTURE_DEPENDENCY_AFTER_FAILURE {service}:{'ready' if healthy else 'unavailable'}")
 
 
 def up(resources, label, args, cwd, extra=None):
@@ -416,6 +450,8 @@ with contextlib.ExitStack() as resources:
         print("ONESA_NATIVE_ROUTE_AUDIT " + json.dumps(audit), flush=True)
         starts = read_start_diagnostics(temp / "native-start-diagnostics.json")
         print("ONESA_NATIVE_START_DIAGNOSTICS " + json.dumps(starts), flush=True)
+        if result.returncode and args.native_ui == "ios":
+            report_ios_fixture_health(ca, native_control_key)
         if result.returncode == 0:
             try:
                 verify_native_audit(audit)

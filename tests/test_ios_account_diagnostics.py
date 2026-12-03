@@ -63,6 +63,30 @@ ONESA_ACCOUNT_FIXTURE_TRANSPORT admin:warm:https://private.invalid
         self.assertEqual(result["fixture_transport_failures"], ["member:cold:tls", "admin:warm:timeout"])
         self.assertNotIn("private", json.dumps(result))
 
+    def test_receipt_error_details_accept_only_named_domains_codes_and_trust_states(self):
+        result = summarize("""
+ONESA_ACCOUNT_FIXTURE_TLS member:cold:verified
+ONESA_ACCOUNT_FIXTURE_TLS admin:warm:rejected
+ONESA_ACCOUNT_FIXTURE_TLS admin:warm:rejected private-details
+ONESA_ACCOUNT_FIXTURE_TLS admin:warm:https://private.invalid
+ONESA_ACCOUNT_FIXTURE_ERROR member:cold:primary:url:-1022
+ONESA_ACCOUNT_FIXTURE_ERROR member:cold:underlying:osstatus:-9807
+ONESA_ACCOUNT_FIXTURE_ERROR member:cold:underlying:osstatus:-9807
+ONESA_ACCOUNT_FIXTURE_ERROR admin:warm:primary:posix:61
+ONESA_ACCOUNT_FIXTURE_ERROR admin:warm:primary:other:0
+ONESA_ACCOUNT_FIXTURE_ERROR admin:warm:primary:private:-1
+ONESA_ACCOUNT_FIXTURE_ERROR admin:warm:primary:url:-3001
+ONESA_ACCOUNT_FIXTURE_ERROR admin:warm:primary:posix:256
+ONESA_ACCOUNT_FIXTURE_ERROR admin:warm:primary:other:-1
+ONESA_ACCOUNT_FIXTURE_ERROR admin:warm:primary:url:-12 private-details
+""")
+        self.assertEqual(result["fixture_trust_observations"], ["member:cold:verified", "admin:warm:rejected"])
+        self.assertEqual(result["fixture_error_codes"], [
+            "member:cold:primary:url:-1022", "member:cold:underlying:osstatus:-9807",
+            "admin:warm:primary:posix:61", "admin:warm:primary:other:0",
+        ])
+        self.assertNotIn("private", json.dumps(result))
+
     def test_browser_state_uses_only_whole_allowlisted_flags(self):
         result = summarize("""
 ONESA_ACCOUNT_CHECKPOINT member:cold:sign-in-tapped
