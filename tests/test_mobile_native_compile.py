@@ -76,8 +76,11 @@ class NativeOutputTests(unittest.TestCase):
         )
         self.assertIsNotNone(match)
         script = "\n".join(line[10:] for line in match.group(1).splitlines())
-        mobile = self.root / "mobile"
+        mobile = self.root / "frontend/drone/mobile"
         (mobile / "android").mkdir(parents=True)
+        bootstrap = self.root / "scripts/mobile_release/android-gradle.sh"
+        bootstrap.parent.mkdir(parents=True)
+        bootstrap.write_text('#!/bin/bash\nset -euo pipefail\ntest "$1" = android/gradlew\nexec bash "$@"\n')
         tools = self.root / "tools"
         tools.mkdir()
         sleep = tools / "sleep"
