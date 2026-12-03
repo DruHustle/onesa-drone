@@ -51,6 +51,18 @@ ONESA_ACCOUNT_CHECKPOINT admin:warm:https://private.invalid
         self.assertEqual(result["categories"], ["keyboard-focus-missing", "input-event-unavailable"])
         self.assertNotIn("private-user", json.dumps(result))
 
+    def test_receipt_transport_failures_keep_only_whole_bounded_categories(self):
+        valid = "ONESA_ACCOUNT_FIXTURE_TRANSPORT member:cold:tls\r\n"
+        result = summarize(valid * 20 + """
+ONESA_ACCOUNT_FIXTURE_TRANSPORT admin:warm:timeout
+ONESA_ACCOUNT_FIXTURE_TRANSPORT admin:warm:connection private-request
+ONESA_ACCOUNT_FIXTURE_TRANSPORT member:cold:tls?private-url
+ONESA_ACCOUNT_FIXTURE_TRANSPORT private-account:cold:connection
+ONESA_ACCOUNT_FIXTURE_TRANSPORT admin:warm:https://private.invalid
+""")
+        self.assertEqual(result["fixture_transport_failures"], ["member:cold:tls", "admin:warm:timeout"])
+        self.assertNotIn("private", json.dumps(result))
+
     def test_browser_state_uses_only_whole_allowlisted_flags(self):
         result = summarize("""
 ONESA_ACCOUNT_CHECKPOINT member:cold:sign-in-tapped

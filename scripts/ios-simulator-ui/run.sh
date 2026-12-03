@@ -75,6 +75,10 @@ if [[ "$mode" == auth ]]; then profile=account; fi
 python3 "$repo/scripts/verify_native_metro.py" "$work/metro-preflight.json" --profile "$profile"
 if [[ "$mode" == auth ]]; then
   selected=AccountTests/testPortalSignInAndSystemCallback
+  # Carry only the public, freshly generated CA into the XCTest process.
+  fixture_ca_der=$(openssl x509 -in "$FIXTURE_CA" -outform DER | base64 | tr -d '\r\n')
+  if [[ -z "$fixture_ca_der" ]]; then echo "Missing public fixture CA." >&2; exit 1; fi
+  export TEST_RUNNER_ONESA_FIXTURE_CA_DER="$fixture_ca_der"
   export TEST_RUNNER_ONESA_FIXTURE_PASSWORD="$ONESA_FIXTURE_PASSWORD"
   export TEST_RUNNER_ONESA_FIXTURE_FACTOR="$ONESA_FIXTURE_FACTOR"
   export TEST_RUNNER_ONESA_FIXTURE_CONTROL="$ONESA_FIXTURE_CONTROL"

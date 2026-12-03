@@ -1,4 +1,47 @@
+import Security
 import XCTest
+
+// The receipt client belongs only to the XCTest bundle. Safari and the
+// installed product still validate the fixture through the simulator keychain.
+private final class FixtureSessionDelegate: NSObject, URLSessionTaskDelegate, @unchecked Sendable {
+    private let caDER: Data
+
+    init(caDER: Data) {
+        self.caDER = caDER
+    }
+
+    func urlSession(
+        _ session: URLSession,
+        didReceive challenge: URLAuthenticationChallenge,
+        completionHandler: @escaping (URLSession.AuthChallengeDisposition, URLCredential?) -> Void
+    ) {
+        let space = challenge.protectionSpace
+        guard space.authenticationMethod == NSURLAuthenticationMethodServerTrust,
+              space.host == "127.0.0.1", space.port == 54844,
+              let trust = space.serverTrust,
+              let ca = SecCertificateCreateWithData(nil, caDER as CFData),
+              SecTrustSetPolicies(trust, SecPolicyCreateSSL(true, "127.0.0.1" as CFString)) == errSecSuccess,
+              SecTrustSetAnchorCertificates(trust, [ca] as CFArray) == errSecSuccess,
+              SecTrustSetAnchorCertificatesOnly(trust, true) == errSecSuccess,
+              SecTrustSetNetworkFetchAllowed(trust, false) == errSecSuccess,
+              SecTrustEvaluateWithError(trust, nil) else {
+            completionHandler(.cancelAuthenticationChallenge, nil)
+            return
+        }
+        completionHandler(.useCredential, URLCredential(trust: trust))
+    }
+
+    func urlSession(
+        _ session: URLSession,
+        task: URLSessionTask,
+        willPerformHTTPRedirection response: HTTPURLResponse,
+        newRequest request: URLRequest,
+        completionHandler: @escaping (URLRequest?) -> Void
+    ) {
+        // The fixture control key is valid only on the original HTTPS origin.
+        completionHandler(nil)
+    }
+}
 
 final class AccountTests: XCTestCase {
     @MainActor private lazy var app = XCUIApplication()
@@ -318,17 +361,37 @@ final class AccountTests: XCTestCase {
     }
 
     @MainActor private func fixtureData(for request: URLRequest) async throws -> (Data, URLResponse) {
-        // These receipts are served by the disposable simulator fixture on the
-        // Mac host. Do not inherit a system proxy: some CI macOS images route
-        // loopback URLSession traffic through the corporate HTTP proxy even
-        // though the app's local API requests correctly bypass it.
+        let anchor = try XCTUnwrap(
+            ProcessInfo.processInfo.environment["ONESA_FIXTURE_CA_DER"].flatMap { Data(base64Encoded: $0) },
+            "Disposable fixture CA is available to XCTest"
+        )
         let configuration = URLSessionConfiguration.ephemeral
         configuration.timeoutIntervalForRequest = request.timeoutInterval
         configuration.timeoutIntervalForResource = request.timeoutInterval + 3
-        configuration.connectionProxyDictionary = [:]
-        let session = URLSession(configuration: configuration)
+        // Specify disabled proxy settings for the private loopback connection.
+        configuration.connectionProxyDictionary = [
+            "HTTPEnable": 0, "HTTPSEnable": 0, "SOCKSEnable": 0,
+            "ProxyAutoConfigEnable": 0, "ProxyAutoDiscoveryEnable": 0,
+        ]
+        let session = URLSession(
+            configuration: configuration, delegate: FixtureSessionDelegate(caDER: anchor), delegateQueue: nil
+        )
         defer { session.invalidateAndCancel() }
-        return try await session.data(for: request)
+        do {
+            return try await session.data(for: request)
+        } catch {
+            let category: String
+            switch (error as? URLError)?.code {
+            case .timedOut: category = "timeout"
+            case .cannotConnectToHost, .networkConnectionLost, .notConnectedToInternet: category = "connection"
+            case .secureConnectionFailed, .serverCertificateHasBadDate, .serverCertificateUntrusted,
+                 .serverCertificateHasUnknownRoot, .serverCertificateNotYetValid: category = "tls"
+            case .cancelled, .userCancelledAuthentication: category = "cancelled"
+            default: category = "other"
+            }
+            print("ONESA_ACCOUNT_FIXTURE_TRANSPORT \(scenario):\(category)")
+            throw error
+        }
     }
 
     @MainActor private func receivedStartAttempts() async throws -> Int {

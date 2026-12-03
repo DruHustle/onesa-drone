@@ -52,6 +52,15 @@ def summarize(text):
             states.append(value)
     result = {"checkpoints": checkpoints, "categories": categories or ["unclassified-failure"],
               "account_test_source_lines": lines}
+    transport = re.findall(
+        r"^ONESA_ACCOUNT_FIXTURE_TRANSPORT (member|admin):(cold|warm):"
+        r"(timeout|connection|tls|cancelled|other)(?=\r?$)",
+        text, re.MULTILINE,
+    )
+    if transport:
+        result["fixture_transport_failures"] = [
+            ":".join(event) for event in list(dict.fromkeys(transport))[:12]
+        ]
     if states:
         result["observed_states"] = states
     frames = []
