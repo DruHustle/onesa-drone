@@ -38,6 +38,13 @@ gradle.beforeSettings { settings ->
     if (!settings.settingsDir.toPath().endsWith('node_modules/@react-native/gradle-plugin')) {
         return
     }
+    settings.pluginManagement.resolutionStrategy.eachPlugin {
+        // Keep this locked React Native request on the same JetBrains module
+        // while removing the separate plugin marker lookup.
+        if (requested.id.id == 'org.jetbrains.kotlin.jvm' && requested.version == '2.2.0') {
+            useModule('org.jetbrains.kotlin:kotlin-gradle-plugin:2.2.0')
+        }
+    }
     settings.pluginManagement.repositories.maven {
         name = 'OnesaDronePinnedFoojay'
         url = new File(System.getenv('ONESA_DRONE_FOOJAY_REPOSITORY')).toURI()

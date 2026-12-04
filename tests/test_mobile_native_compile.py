@@ -119,6 +119,16 @@ exit 99
                 self.assertEqual(result.returncode, status, result.stdout + result.stderr)
                 self.assertEqual(int((output / "attempt-count").read_text()), attempts)
 
+    def test_locked_react_native_kotlin_plugin_uses_the_versioned_implementation(self):
+        wrapper = (native.ROOT / "scripts/mobile_release/android-gradle.sh").read_text()
+        init = wrapper.split("<<'GRADLE'\n", 1)[1].split("\nGRADLE", 1)[0]
+        scope = "if (!settings.settingsDir.toPath().endsWith('node_modules/@react-native/gradle-plugin')) {\n        return\n    }"
+        strategy = "settings.pluginManagement.resolutionStrategy.eachPlugin"
+        self.assertLess(init.index(scope), init.index(strategy))
+        self.assertRegex(init, r"if \(requested\.id\.id == 'org\.jetbrains\.kotlin\.jvm' && "
+                               r"requested\.version == '2\.2\.0'\) \{\s*"
+                               r"useModule\('org\.jetbrains\.kotlin:kotlin-gradle-plugin:2\.2\.0'\)\s*\}")
+
     def android(self, *, machine=183, extra=None, native_compression=zipfile.ZIP_STORED, hermes=False):
         apk = self.root / "app-debug.apk"
         header = bytearray(64)
