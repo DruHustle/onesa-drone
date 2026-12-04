@@ -4,7 +4,9 @@ import tempfile
 from pathlib import Path
 
 from scripts.ios_account_diagnostics import summarize
-from scripts.acceptance.native_start_diagnostics import read_service_start_failure, read_start_diagnostics
+from scripts.acceptance.native_start_diagnostics import (
+    read_portal_browser_diagnostics, read_service_start_failure, read_start_diagnostics,
+)
 
 
 class IOSAccountDiagnosticsTests(unittest.TestCase):
@@ -153,6 +155,23 @@ ONESA_ACCOUNT_STATE person@example.test:cold:app-foreground
                     path.write_text("address already in use\n" + "x" * 20_000 + "\n" + failure +
                                     "\npostgresql://fixture:synthetic-secret@localhost/example\n")
                     self.assertEqual(read_service_start_failure(path), category)
+
+    def test_portal_browser_diagnostics_publish_no_url_or_identity(self):
+        valid = {"version": 1, "tlsErrors": 1, "closedResponses": 0,
+                 "authorizeRequests": 1, "authorizeRedirects": 1,
+                 "signInPageRequests": 1, "signInPage200": 1,
+                 "accountScriptRequests": 1, "accountScript200": 1,
+                 "accountConfigRequests": 0, "accountConfig200": 0,
+                 "interactionRequests": 1, "interaction200": 0}
+        with tempfile.TemporaryDirectory() as directory:
+            path = Path(directory) / "portal-browser.json"
+            self.assertEqual(read_portal_browser_diagnostics(path), {"status": "not-recorded"})
+            path.write_text(json.dumps(valid))
+            self.assertEqual(read_portal_browser_diagnostics(path), {"status": "recorded", **valid})
+            for value in (valid | {"url": "https://localhost/?code=private"},
+                          valid | {"authorizeRequests": True}, valid | {"interaction200": 1000}):
+                path.write_text(json.dumps(value))
+                self.assertEqual(read_portal_browser_diagnostics(path), {"status": "invalid-diagnostics"})
 
     def test_existing_account_failure_flags_survive_sanitization(self):
         flags = ["interrupted-visible", "callback-unconfirmed-visible", "invalid-account-visible", "reconnect-visible",

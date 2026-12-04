@@ -31,6 +31,18 @@ def read_start_diagnostics(path):
     """Only bounded counters from the disposable native start route may leave it."""
     keys = {"attempts", "responses200", "responsesOther2xx", "responses3xx",
             "responses4xx", "responses5xx", "responsesOther", "proxyErrors"}
+    return _read_transport_counters(path, keys)
+
+
+def read_portal_browser_diagnostics(path):
+    """Only fixed stages from the disposable Portal browser may leave their receipt."""
+    keys = {"tlsErrors", "closedResponses", "authorizeRequests", "authorizeRedirects",
+            "signInPageRequests", "signInPage200", "accountScriptRequests", "accountScript200",
+            "accountConfigRequests", "accountConfig200", "interactionRequests", "interaction200"}
+    return _read_transport_counters(path, keys)
+
+
+def _read_transport_counters(path, keys):
     try:
         with Path(path).open("rb") as source:
             raw = source.read(1025)
