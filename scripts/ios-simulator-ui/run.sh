@@ -8,27 +8,7 @@ case "${1:-}" in
     cd "$mobile"
     hook='require File.expand_path("../../../../scripts/ios-simulator-ui/target", __dir__)'
     if ! grep -Fxq "$hook" ios/Podfile; then printf '\n%s\n' "$hook" >> ios/Podfile; fi
-    # React Native's pinned prebuilt core archive can suffer intermittent TLS
-    # resets from repo.reactnative.dev. Retry only that exact download error;
-    # never skip CocoaPods, change the pinned version, or proceed without a lock.
-    pod_log=$(mktemp)
-    trap 'rm -f "$pod_log"' EXIT
-    resolved=false
-    for attempt in 1 2 3; do
-      if pod install --project-directory=ios > "$pod_log" 2>&1; then
-        resolved=true
-        break
-      fi
-      if [[ "$attempt" -eq 3 ]] ||
-         ! grep -Fq 'Failed to download reactnative-core-0.88.1-release.tar.gz' "$pod_log" ||
-         ! grep -Eq 'curl: \((56|28)\)' "$pod_log"; then
-        cat "$pod_log" >&2
-        exit 1
-      fi
-      echo "Pinned React Native core archive connection reset; retrying pod resolution ($attempt/3)." >&2
-      sleep "$((8 * attempt))"
-    done
-    [[ "$resolved" == true && -s ios/Podfile.lock ]] || exit 1
+    "$repo/scripts/ios-simulator-ui/install-pods.sh"
     exit 0
     ;;
   test) mode=planner ;;
@@ -88,11 +68,17 @@ for _ in {1..90}; do
   sleep 1
 done
 if [[ "$ready" != true ]]; then echo "Metro did not start." >&2; exit 1; fi
-if [[ "$mode" == auth ]]; then
-  python3 "$repo/scripts/verify_native_metro.py" "$work/metro-preflight.json"
-fi
+# Metro's status endpoint does not mean its first full bundle has compiled.
+# Prepare that response before either Debug UI test starts its unchanged wait.
+profile=planner
+if [[ "$mode" == auth ]]; then profile=account; fi
+python3 "$repo/scripts/verify_native_metro.py" "$work/metro-preflight.json" --profile "$profile"
 if [[ "$mode" == auth ]]; then
   selected=AccountTests/testPortalSignInAndSystemCallback
+  # Carry only the public, freshly generated CA into the XCTest process.
+  fixture_ca_der=$(openssl x509 -in "$FIXTURE_CA" -outform DER | base64 | tr -d '\r\n')
+  if [[ -z "$fixture_ca_der" ]]; then echo "Missing public fixture CA." >&2; exit 1; fi
+  export TEST_RUNNER_ONESA_FIXTURE_CA_DER="$fixture_ca_der"
   export TEST_RUNNER_ONESA_FIXTURE_PASSWORD="$ONESA_FIXTURE_PASSWORD"
   export TEST_RUNNER_ONESA_FIXTURE_FACTOR="$ONESA_FIXTURE_FACTOR"
   export TEST_RUNNER_ONESA_FIXTURE_CONTROL="$ONESA_FIXTURE_CONTROL"
@@ -104,7 +90,7 @@ arguments=(test -workspace ios/OnesaDrone.xcworkspace -scheme OnesaDroneSimulato
   -configuration Debug -destination "platform=iOS Simulator,id=$device" -parallel-testing-enabled NO
   -derivedDataPath .validation/ios-build -resultBundlePath "$results"
   "-only-testing:OnesaDroneSimulatorUI/$selected"
-  ARCHS=arm64 ONLY_ACTIVE_ARCH=YES ENABLE_DEBUG_DYLIB=NO)
+  ARCHS=arm64 ONLY_ACTIVE_ARCH=YES ENABLE_DEBUG_DYLIB=NO COMPILER_INDEX_STORE_ENABLE=NO)
 if [[ "$mode" == auth ]]; then
   if ! RCT_NO_LAUNCH_PACKAGER=1 xcodebuild "${arguments[@]}" > "$work/private-xcode.log" 2>&1; then
     python3 "$repo/scripts/ios_account_diagnostics.py" "$work/private-xcode.log"

@@ -206,10 +206,14 @@ def build(directory, bundletool=None):
     mobile = native.ROOT / native.MOBILE_PATH
     init = directory / "unsigned.gradle"
     init.write_text(UNSIGNED)
+
     def gradle(task, architectures):
-        subprocess.run([str(mobile / "android/gradlew"), "-p", str(mobile / "android"), "-I", str(init), task,
-                        "-PreactNativeArchitectures=" + architectures, "--no-daemon", "--console=plain"],
-                       cwd=mobile, check=True, env={**os.environ, "NODE_ENV": "production", "EXPO_NO_TELEMETRY": "1"})
+        subprocess.run(
+            ["bash", str(native.ROOT / "scripts/mobile_release/android-gradle.sh"),
+             str(mobile / "android/gradlew"), "-p", str(mobile / "android"), "-I", str(init), task,
+             "-PreactNativeArchitectures=" + architectures, "--no-daemon", "--console=plain"],
+            cwd=mobile, check=True, env={**os.environ, "NODE_ENV": "production", "EXPO_NO_TELEMETRY": "1"},
+        )
 
     gradle(":app:assembleRelease", "arm64-v8a")
     apk = mobile / "android/app/build/outputs/apk/release/app-release-unsigned.apk"

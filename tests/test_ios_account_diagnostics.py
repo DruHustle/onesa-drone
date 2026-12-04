@@ -4,7 +4,9 @@ import tempfile
 from pathlib import Path
 
 from scripts.ios_account_diagnostics import summarize
-from scripts.acceptance.native_start_diagnostics import read_start_diagnostics
+from scripts.acceptance.native_start_diagnostics import (
+    read_portal_browser_diagnostics, read_service_start_failure, read_start_diagnostics,
+)
 
 
 class IOSAccountDiagnosticsTests(unittest.TestCase):
@@ -50,6 +52,42 @@ ONESA_ACCOUNT_CHECKPOINT admin:warm:https://private.invalid
         result = summarize("Failed to synthesize event for private-user: Neither element nor any descendant has keyboard focus")
         self.assertEqual(result["categories"], ["keyboard-focus-missing", "input-event-unavailable"])
         self.assertNotIn("private-user", json.dumps(result))
+
+    def test_receipt_transport_failures_keep_only_whole_bounded_categories(self):
+        valid = "ONESA_ACCOUNT_FIXTURE_TRANSPORT member:cold:tls\r\n"
+        result = summarize(valid * 20 + """
+ONESA_ACCOUNT_FIXTURE_TRANSPORT admin:warm:timeout
+ONESA_ACCOUNT_FIXTURE_TRANSPORT admin:warm:connection private-request
+ONESA_ACCOUNT_FIXTURE_TRANSPORT member:cold:tls?private-url
+ONESA_ACCOUNT_FIXTURE_TRANSPORT private-account:cold:connection
+ONESA_ACCOUNT_FIXTURE_TRANSPORT admin:warm:https://private.invalid
+""")
+        self.assertEqual(result["fixture_transport_failures"], ["member:cold:tls", "admin:warm:timeout"])
+        self.assertNotIn("private", json.dumps(result))
+
+    def test_receipt_error_details_accept_only_named_domains_codes_and_trust_states(self):
+        result = summarize("""
+ONESA_ACCOUNT_FIXTURE_TLS member:cold:verified
+ONESA_ACCOUNT_FIXTURE_TLS admin:warm:rejected
+ONESA_ACCOUNT_FIXTURE_TLS admin:warm:rejected private-details
+ONESA_ACCOUNT_FIXTURE_TLS admin:warm:https://private.invalid
+ONESA_ACCOUNT_FIXTURE_ERROR member:cold:primary:url:-1022
+ONESA_ACCOUNT_FIXTURE_ERROR member:cold:underlying:osstatus:-9807
+ONESA_ACCOUNT_FIXTURE_ERROR member:cold:underlying:osstatus:-9807
+ONESA_ACCOUNT_FIXTURE_ERROR admin:warm:primary:posix:61
+ONESA_ACCOUNT_FIXTURE_ERROR admin:warm:primary:other:0
+ONESA_ACCOUNT_FIXTURE_ERROR admin:warm:primary:private:-1
+ONESA_ACCOUNT_FIXTURE_ERROR admin:warm:primary:url:-3001
+ONESA_ACCOUNT_FIXTURE_ERROR admin:warm:primary:posix:256
+ONESA_ACCOUNT_FIXTURE_ERROR admin:warm:primary:other:-1
+ONESA_ACCOUNT_FIXTURE_ERROR admin:warm:primary:url:-12 private-details
+""")
+        self.assertEqual(result["fixture_trust_observations"], ["member:cold:verified", "admin:warm:rejected"])
+        self.assertEqual(result["fixture_error_codes"], [
+            "member:cold:primary:url:-1022", "member:cold:underlying:osstatus:-9807",
+            "admin:warm:primary:posix:61", "admin:warm:primary:other:0",
+        ])
+        self.assertNotIn("private", json.dumps(result))
 
     def test_browser_state_uses_only_whole_allowlisted_flags(self):
         result = summarize("""
@@ -99,6 +137,41 @@ ONESA_ACCOUNT_STATE person@example.test:cold:app-foreground
                     self.assertEqual(read_start_diagnostics(path), {"status": "invalid-diagnostics"})
             path.write_text("private" * 1000)
             self.assertEqual(read_start_diagnostics(path), {"status": "invalid-diagnostics"})
+
+    def test_service_startup_diagnostics_publish_only_fixed_categories(self):
+        failures = {
+            "address-in-use": "[Errno 98] address already in use",
+            "tls-verification": "psycopg.OperationalError: certificate verify failed",
+            "database-connection": "psycopg.OperationalError: connection refused",
+            "dependency-import": "ModuleNotFoundError: private module",
+            "application-startup": "Application startup failed. Exiting.",
+            "unclassified": "unexpected exception",
+        }
+        with tempfile.TemporaryDirectory() as directory:
+            path = Path(directory) / "fixture.log"
+            self.assertEqual(read_service_start_failure(path), "unavailable")
+            for category, failure in failures.items():
+                with self.subTest(category=category):
+                    path.write_text("address already in use\n" + "x" * 20_000 + "\n" + failure +
+                                    "\npostgresql://fixture:synthetic-secret@localhost/example\n")
+                    self.assertEqual(read_service_start_failure(path), category)
+
+    def test_portal_browser_diagnostics_publish_no_url_or_identity(self):
+        valid = {"version": 1, "tlsErrors": 1, "closedResponses": 0,
+                 "authorizeRequests": 1, "authorizeRedirects": 1,
+                 "signInPageRequests": 1, "signInPage200": 1,
+                 "accountScriptRequests": 1, "accountScript200": 1,
+                 "accountConfigRequests": 0, "accountConfig200": 0,
+                 "interactionRequests": 1, "interaction200": 0}
+        with tempfile.TemporaryDirectory() as directory:
+            path = Path(directory) / "portal-browser.json"
+            self.assertEqual(read_portal_browser_diagnostics(path), {"status": "not-recorded"})
+            path.write_text(json.dumps(valid))
+            self.assertEqual(read_portal_browser_diagnostics(path), {"status": "recorded", **valid})
+            for value in (valid | {"url": "https://localhost/?code=private"},
+                          valid | {"authorizeRequests": True}, valid | {"interaction200": 1000}):
+                path.write_text(json.dumps(value))
+                self.assertEqual(read_portal_browser_diagnostics(path), {"status": "invalid-diagnostics"})
 
     def test_existing_account_failure_flags_survive_sanitization(self):
         flags = ["interrupted-visible", "callback-unconfirmed-visible", "invalid-account-visible", "reconnect-visible",
