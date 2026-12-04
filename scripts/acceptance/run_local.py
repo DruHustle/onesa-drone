@@ -20,7 +20,7 @@ from cryptography.fernet import Fernet
 from cryptography.hazmat.primitives.asymmetric import rsa
 from loopback_tls import loopback_certificates
 from expire_native_session import verify_native_audit
-from native_start_diagnostics import read_start_diagnostics
+from native_start_diagnostics import read_portal_browser_diagnostics, read_service_start_failure, read_start_diagnostics
 
 scripts = Path(__file__).resolve().parent
 parser = argparse.ArgumentParser(
@@ -193,10 +193,11 @@ def up(resources, label, args, cwd, extra=None):
     return p
 
 
-def ready(port, p):
+def ready(port, p, *, startup_log=None):
     for i in range(200):
         if p.poll() is not None:
-            raise RuntimeError(f"service {port} exited {p.returncode}")
+            category = f" ({read_service_start_failure(startup_log)})" if startup_log else ""
+            raise RuntimeError(f"service {port} exited {p.returncode}{category}")
         try:
             with socket.create_connection(("127.0.0.1", port), 0.2):
                 return
@@ -417,7 +418,7 @@ with contextlib.ExitStack() as resources:
         drone,
         drone_env,
     )
-    ready(58400, p)
+    ready(58400, p, startup_log=temp / "drone-api.log")
     p = up(
         resources,
         "frontend-tls",
@@ -428,6 +429,7 @@ with contextlib.ExitStack() as resources:
             "ONESA_IOS_PORTAL_IPV6": "1" if args.native_ui == "ios" else "",
             "ONESA_NATIVE_AUDIT_PATH": str(temp / "native-route-audit.json") if args.native_ui else "",
             "ONESA_NATIVE_START_DIAGNOSTICS_PATH": str(temp / "native-start-diagnostics.json") if args.native_ui else "",
+            "ONESA_IOS_PORTAL_BROWSER_DIAGNOSTICS_PATH": str(temp / "portal-browser-diagnostics.json") if args.native_ui == "ios" else "",
             "ONESA_NATIVE_CONTROL_KEY": native_control_key if args.native_ui else "",
             "FIXTURE_PYTHON": sys.executable,
             "FIXTURE_EXPIRY_SCRIPT": str(scripts / "expire_native_session.py"),
@@ -467,6 +469,9 @@ with contextlib.ExitStack() as resources:
         print("ONESA_NATIVE_ROUTE_AUDIT " + json.dumps(audit), flush=True)
         starts = read_start_diagnostics(temp / "native-start-diagnostics.json")
         print("ONESA_NATIVE_START_DIAGNOSTICS " + json.dumps(starts), flush=True)
+        if args.native_ui == "ios":
+            portal_browser = read_portal_browser_diagnostics(temp / "portal-browser-diagnostics.json")
+            print("ONESA_IOS_PORTAL_BROWSER_DIAGNOSTICS " + json.dumps(portal_browser), flush=True)
         if result.returncode and args.native_ui == "ios":
             report_ios_fixture_health(ca, native_control_key)
         if result.returncode == 0:

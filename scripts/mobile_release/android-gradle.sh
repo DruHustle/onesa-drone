@@ -38,6 +38,14 @@ gradle.beforeSettings { settings ->
     if (!settings.settingsDir.toPath().endsWith('node_modules/@react-native/gradle-plugin')) {
         return
     }
+    if (System.getenv('ONESA_DRONE_KOTLIN_MARKER_RETRY') == '1') {
+        settings.pluginManagement.resolutionStrategy.eachPlugin {
+            // The locked marker selects this same JetBrains implementation.
+            if (requested.id.id == 'org.jetbrains.kotlin.jvm' && requested.version == '2.2.0') {
+                useModule('org.jetbrains.kotlin:kotlin-gradle-plugin:2.2.0')
+            }
+        }
+    }
     settings.pluginManagement.repositories.maven {
         name = 'OnesaDronePinnedFoojay'
         url = new File(System.getenv('ONESA_DRONE_FOOJAY_REPOSITORY')).toURI()
@@ -50,4 +58,20 @@ gradle.beforeSettings { settings ->
 }
 GRADLE
 
-ONESA_DRONE_FOOJAY_REPOSITORY="$repository" bash "$gradle" --init-script "$work/foojay.gradle" "$@"
+export ONESA_DRONE_FOOJAY_REPOSITORY="$repository"
+output="$work/gradle.log"
+if ONESA_DRONE_KOTLIN_MARKER_RETRY=0 bash "$gradle" --init-script "$work/foojay.gradle" "$@" 2>&1 | tee "$output"; then
+  exit 0
+else
+  status=$?
+fi
+
+# Both resolver paths have failed on cold runners. Keep the normal marker path
+# first and retry once only for the locked included build's pre-compile error.
+if grep -Eq '/node_modules/@react-native/gradle-plugin/build\.gradle\.kts' "$output" &&
+   grep -Fq "could not resolve plugin artifact 'org.jetbrains.kotlin.jvm:org.jetbrains.kotlin.jvm.gradle.plugin:2.2.0'" "$output"; then
+  printf '%s\n' 'Retrying the locked React Native Kotlin plugin through its canonical implementation.'
+  ONESA_DRONE_KOTLIN_MARKER_RETRY=1 bash "$gradle" --init-script "$work/foojay.gradle" "$@"
+else
+  exit "$status"
+fi
