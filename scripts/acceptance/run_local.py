@@ -20,7 +20,7 @@ from cryptography.fernet import Fernet
 from cryptography.hazmat.primitives.asymmetric import rsa
 from loopback_tls import loopback_certificates
 from expire_native_session import verify_native_audit
-from native_start_diagnostics import read_start_diagnostics
+from native_start_diagnostics import read_portal_browser_diagnostics, read_service_start_failure, read_start_diagnostics
 
 scripts = Path(__file__).resolve().parent
 parser = argparse.ArgumentParser(
@@ -83,8 +83,54 @@ def execute(args, cwd, extra=None):
         raise RuntimeError(f"Local setup failed in {Path(args[0]).name} (exit {result.returncode})")
 
 
-def verify_fixture_control_denials(origin, key, ca, *, exhausted=False):
+def fixture_client(ca):
+    class NoRedirect(urllib.request.HTTPRedirectHandler):
+        def redirect_request(self, *_):
+            return None
+
     context = ssl.create_default_context(cafile=str(ca))
+    return urllib.request.build_opener(
+        urllib.request.ProxyHandler({}), urllib.request.HTTPSHandler(context=context), NoRedirect(),
+    )
+
+
+def fixture_start_attempts(client, origin, key):
+    request = urllib.request.Request(
+        origin + "/__onesa_fixture/start-receipt",
+        headers={"x-onesa-fixture-control": key},
+    )
+    with client.open(request, timeout=5) as response:
+        receipt = json.loads(response.read(256))
+        if (response.status != 200 or not isinstance(receipt, dict) or set(receipt) != {"attempts"}
+                or type(receipt["attempts"]) is not int or not 0 <= receipt["attempts"] <= 999):
+            raise ValueError("Invalid fixture start receipt")
+        return receipt["attempts"]
+
+
+def verify_ios_portal_ipv6(ca, process):
+    context = ssl.create_default_context(cafile=str(ca))
+    try:
+        # Connect to the exact IPv6 listener while verifying Portal's existing
+        # localhost TLS host identity. An IPv4 fallback would hide this check.
+        with socket.create_connection(("::1", 54843), timeout=5) as transport:
+            with context.wrap_socket(transport, server_hostname="localhost"):
+                if process.poll() is not None:
+                    raise OSError("Fixture frontend stopped")
+    except OSError:
+        raise RuntimeError("The iOS Portal fixture's IPv6 TLS listener is unavailable") from None
+    report("PASS iOS Portal fixture localhost TLS on IPv6 loopback")
+
+
+def verify_fixture_control_denials(origin, key, ca, *, exhausted=False):
+    client = fixture_client(ca)
+    if not exhausted:
+        try:
+            native_attempts = fixture_start_attempts(client, origin, key)
+        except (OSError, ValueError):
+            raise RuntimeError("Initial native fixture receipt unavailable on host loopback") from None
+        if native_attempts != 0:
+            raise RuntimeError("Initial native fixture receipt must contain zero attempts")
+        print("PASS initial native fixture receipt on host loopback", flush=True)
     headers = {"x-onesa-fixture-control": key, "x-onesa-fixture-role": "member"}
     attempts = [("POST", {"x-onesa-fixture-control": key}, None)] if exhausted else [
         ("POST", {}, None),
@@ -96,13 +142,36 @@ def verify_fixture_control_denials(origin, key, ca, *, exhausted=False):
         request = urllib.request.Request(origin + "/__onesa_fixture/expire-product-session", method=method,
                                          headers=request_headers, data=data)
         try:
-            with urllib.request.urlopen(request, context=context, timeout=5) as response:
+            with client.open(request, timeout=5) as response:
                 status = response.status
         except urllib.error.HTTPError as error:
             status = error.code
         if status != 404:
             raise RuntimeError("Native fixture control scope guard failed")
     print("PASS native fixture control " + ("refuses third expiry" if exhausted else "rejects missing key, wrong role, GET and bodies"), flush=True)
+
+
+def report_ios_fixture_health(ca, key):
+    try:
+        client = fixture_client(ca)
+    except (OSError, ValueError):
+        report("ONESA_NATIVE_FIXTURE_HOST_AFTER_FAILURE unavailable")
+        return
+    try:
+        attempts = fixture_start_attempts(client, drone_origin, key)
+        report(f"ONESA_NATIVE_FIXTURE_HOST_AFTER_FAILURE available:{attempts}")
+    except (OSError, ValueError):
+        report("ONESA_NATIVE_FIXTURE_HOST_AFTER_FAILURE unavailable")
+    # These direct loopback readiness handlers query each fixture database.
+    for service, port in (("portal", 58300), ("drone", 58400)):
+        healthy = False
+        try:
+            with client.open(f"http://127.0.0.1:{port}/api/v1/ready", timeout=5) as response:
+                payload = json.loads(response.read(256))
+                healthy = response.status == 200 and isinstance(payload, dict) and payload.get("status") == "ready"
+        except (OSError, ValueError):
+            pass
+        report(f"ONESA_NATIVE_FIXTURE_DEPENDENCY_AFTER_FAILURE {service}:{'ready' if healthy else 'unavailable'}")
 
 
 def up(resources, label, args, cwd, extra=None):
@@ -124,10 +193,11 @@ def up(resources, label, args, cwd, extra=None):
     return p
 
 
-def ready(port, p):
+def ready(port, p, *, startup_log=None):
     for i in range(200):
         if p.poll() is not None:
-            raise RuntimeError(f"service {port} exited {p.returncode}")
+            category = f" ({read_service_start_failure(startup_log)})" if startup_log else ""
+            raise RuntimeError(f"service {port} exited {p.returncode}{category}")
         try:
             with socket.create_connection(("127.0.0.1", port), 0.2):
                 return
@@ -348,7 +418,7 @@ with contextlib.ExitStack() as resources:
         drone,
         drone_env,
     )
-    ready(58400, p)
+    ready(58400, p, startup_log=temp / "drone-api.log")
     p = up(
         resources,
         "frontend-tls",
@@ -356,8 +426,10 @@ with contextlib.ExitStack() as resources:
         temp,
         {
             "STATIC": str(drone / "frontend/dist"),
+            "ONESA_IOS_PORTAL_IPV6": "1" if args.native_ui == "ios" else "",
             "ONESA_NATIVE_AUDIT_PATH": str(temp / "native-route-audit.json") if args.native_ui else "",
             "ONESA_NATIVE_START_DIAGNOSTICS_PATH": str(temp / "native-start-diagnostics.json") if args.native_ui else "",
+            "ONESA_IOS_PORTAL_BROWSER_DIAGNOSTICS_PATH": str(temp / "portal-browser-diagnostics.json") if args.native_ui == "ios" else "",
             "ONESA_NATIVE_CONTROL_KEY": native_control_key if args.native_ui else "",
             "FIXTURE_PYTHON": sys.executable,
             "FIXTURE_EXPIRY_SCRIPT": str(scripts / "expire_native_session.py"),
@@ -374,6 +446,8 @@ with contextlib.ExitStack() as resources:
     )
     ready(54843, p)
     ready(54844, p)
+    if args.native_ui == "ios":
+        verify_ios_portal_ipv6(ca, p)
     report(
         "Running the Portal account component and API proxy, Drone web build, and both independent APIs over loopback TLS."
     )
@@ -395,6 +469,11 @@ with contextlib.ExitStack() as resources:
         print("ONESA_NATIVE_ROUTE_AUDIT " + json.dumps(audit), flush=True)
         starts = read_start_diagnostics(temp / "native-start-diagnostics.json")
         print("ONESA_NATIVE_START_DIAGNOSTICS " + json.dumps(starts), flush=True)
+        if args.native_ui == "ios":
+            portal_browser = read_portal_browser_diagnostics(temp / "portal-browser-diagnostics.json")
+            print("ONESA_IOS_PORTAL_BROWSER_DIAGNOSTICS " + json.dumps(portal_browser), flush=True)
+        if result.returncode and args.native_ui == "ios":
+            report_ios_fixture_health(ca, native_control_key)
         if result.returncode == 0:
             try:
                 verify_native_audit(audit)

@@ -76,8 +76,11 @@ class NativeOutputTests(unittest.TestCase):
         )
         self.assertIsNotNone(match)
         script = "\n".join(line[10:] for line in match.group(1).splitlines())
-        mobile = self.root / "mobile"
+        mobile = self.root / "frontend/drone/mobile"
         (mobile / "android").mkdir(parents=True)
+        bootstrap = self.root / "scripts/mobile_release/android-gradle.sh"
+        bootstrap.parent.mkdir(parents=True)
+        bootstrap.write_text('#!/bin/bash\nset -euo pipefail\ntest "$1" = android/gradlew\nexec bash "$@"\n')
         tools = self.root / "tools"
         tools.mkdir()
         sleep = tools / "sleep"
@@ -115,6 +118,66 @@ exit 99
                 )
                 self.assertEqual(result.returncode, status, result.stdout + result.stderr)
                 self.assertEqual(int((output / "attempt-count").read_text()), attempts)
+
+    def test_locked_react_native_kotlin_plugin_uses_the_versioned_implementation(self):
+        wrapper = (native.ROOT / "scripts/mobile_release/android-gradle.sh").read_text()
+        init = wrapper.split("<<'GRADLE'\n", 1)[1].split("\nGRADLE", 1)[0]
+        scope = "if (!settings.settingsDir.toPath().endsWith('node_modules/@react-native/gradle-plugin')) {\n        return\n    }"
+        strategy = "settings.pluginManagement.resolutionStrategy.eachPlugin"
+        self.assertLess(init.index(scope), init.index(strategy))
+        self.assertLess(init.index("System.getenv('ONESA_DRONE_KOTLIN_MARKER_RETRY') == '1'"),
+                        init.index(strategy))
+        self.assertRegex(init, r"if \(requested\.id\.id == 'org\.jetbrains\.kotlin\.jvm' && "
+                               r"requested\.version == '2\.2\.0'\) \{\s*"
+                               r"useModule\('org\.jetbrains\.kotlin:kotlin-gradle-plugin:2\.2\.0'\)\s*\}")
+
+    def test_gradle_retries_only_the_locked_included_build_marker_error(self):
+        wrapper = native.ROOT / "scripts/mobile_release/android-gradle.sh"
+        tools = self.root / "tools"
+        tools.mkdir()
+        curl = tools / "curl"
+        curl.write_text('#!/bin/bash\nwhile [[ "$1" != --output ]]; do shift; done\ntouch "$2"\n')
+        shasum = tools / "shasum"
+        fingerprints = re.findall(r"\b[0-9a-f]{64}\b", wrapper.read_text())
+        self.assertEqual(len(fingerprints), 4)
+        shasum.write_text(f"""#!/bin/bash
+case "$3" in
+  *foojay-resolver-convention.gradle.plugin-1.0.0.pom) echo {fingerprints[0]};;
+  *.pom) echo {fingerprints[1]};;
+  *.module) echo {fingerprints[2]};;
+  *.jar) echo {fingerprints[3]};;
+esac
+""")
+        gradle = tools / "gradle"
+        gradle.write_text("""#!/bin/bash
+printf '%s\n' "$ONESA_DRONE_KOTLIN_MARKER_RETRY" >> "$RUNNER_TEMP/attempts"
+if [[ "$ONESA_DRONE_KOTLIN_MARKER_RETRY" == 1 ]]; then exit "$RETRY_STATUS"; fi
+case "$SCENARIO" in
+  success) exit 0 ;;
+  marker)
+    echo "/node_modules/@react-native/gradle-plugin/build.gradle.kts"
+    echo "could not resolve plugin artifact 'org.jetbrains.kotlin.jvm:org.jetbrains.kotlin.jvm.gradle.plugin:2.2.0'"
+    exit 8 ;;
+  other) echo "Compilation failed"; exit 7 ;;
+esac
+""")
+        for tool in (curl, shasum, gradle):
+            tool.chmod(0o755)
+        for index, (scenario, retry_status, expected_status, attempts) in enumerate((
+            ("success", 0, 0, ["0"]), ("marker", 0, 0, ["0", "1"]),
+            ("marker", 9, 9, ["0", "1"]), ("other", 0, 7, ["0"]),
+        )):
+            with self.subTest(scenario=scenario, retry_status=retry_status):
+                output = self.root / str(index)
+                output.mkdir()
+                result = subprocess.run(
+                    ["bash", wrapper, gradle, "assembleDebug"],
+                    env={**os.environ, "PATH": str(tools) + os.pathsep + os.environ["PATH"],
+                         "RUNNER_TEMP": str(output), "SCENARIO": scenario, "RETRY_STATUS": str(retry_status)},
+                    capture_output=True, text=True, timeout=10,
+                )
+                self.assertEqual(result.returncode, expected_status, result.stdout + result.stderr)
+                self.assertEqual((output / "attempts").read_text().splitlines(), attempts)
 
     def android(self, *, machine=183, extra=None, native_compression=zipfile.ZIP_STORED, hermes=False):
         apk = self.root / "app-debug.apk"

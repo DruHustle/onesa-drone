@@ -11,9 +11,10 @@ def summarize(text):
     checkpoints = []
     for role, state, phase in re.findall(
         r"ONESA_ACCOUNT_CHECKPOINT (member|admin):(cold|warm):"
-        r"(start|account-screen-ready|sign-in-tapped|consent-tapped|consent-retried|consent-dismissed|browser-wait-failed|browser-ready|credentials-filled|mfa-visible|submitted|"
+        r"(start|account-screen-ready|start-receipt-requested|sign-in-touch-requested|sign-in-tapped|"
+        r"consent-tapped|consent-retried|consent-dismissed|browser-wait-failed|browser-ready|credentials-filled|mfa-visible|submitted|"
         r"unexpected-credential-route|interaction-not-observed|retry-visible-form-touch|retry-unobserved-start-touch|"
-        r"identity-returned|private-planner-open|keychain-restored|central-logout)\b", text
+        r"identity-returned|private-planner-open|keychain-restored|central-logout)(?![\w-])", text
     ):
         value = f"{role}:{state}:{phase}"
         if value not in checkpoints:
@@ -51,6 +52,33 @@ def summarize(text):
             states.append(value)
     result = {"checkpoints": checkpoints, "categories": categories or ["unclassified-failure"],
               "account_test_source_lines": lines}
+    transport = re.findall(
+        r"^ONESA_ACCOUNT_FIXTURE_TRANSPORT (member|admin):(cold|warm):"
+        r"(timeout|connection|tls|cancelled|other)(?=\r?$)",
+        text, re.MULTILINE,
+    )
+    if transport:
+        result["fixture_transport_failures"] = [
+            ":".join(event) for event in list(dict.fromkeys(transport))[:12]
+        ]
+    trust = re.findall(
+        r"^ONESA_ACCOUNT_FIXTURE_TLS (member|admin):(cold|warm):"
+        r"(unexpected-challenge|rejected|verified)(?=\r?$)", text, re.MULTILINE,
+    )
+    if trust:
+        result["fixture_trust_observations"] = [":".join(event) for event in list(dict.fromkeys(trust))[:12]]
+    code_limits = {"url": (-3000, -1), "posix": (1, 255), "osstatus": (-100000, -1), "other": (0, 0)}
+    errors = []
+    for role, state, source, domain, raw_code in re.findall(
+        r"^ONESA_ACCOUNT_FIXTURE_ERROR (member|admin):(cold|warm):(primary|underlying):"
+        r"(url|posix|osstatus|other):(0|-?[1-9][0-9]{0,5})(?=\r?$)", text, re.MULTILINE,
+    ):
+        code = int(raw_code)
+        low, high = code_limits[domain]
+        if low <= code <= high:
+            errors.append(f"{role}:{state}:{source}:{domain}:{code}")
+    if errors:
+        result["fixture_error_codes"] = list(dict.fromkeys(errors))[:12]
     if states:
         result["observed_states"] = states
     frames = []

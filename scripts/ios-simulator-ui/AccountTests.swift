@@ -1,4 +1,64 @@
+import Security
 import XCTest
+
+// The receipt client belongs only to the XCTest bundle. Safari and the
+// installed product still validate the fixture through the simulator keychain.
+private final class FixtureSessionDelegate: NSObject, URLSessionTaskDelegate, @unchecked Sendable {
+    private let caDER: Data
+    private let scenario: String
+
+    init(caDER: Data, scenario: String) {
+        self.caDER = caDER
+        self.scenario = scenario
+    }
+
+    func urlSession(
+        _ session: URLSession,
+        didReceive challenge: URLAuthenticationChallenge,
+        completionHandler: @escaping (URLSession.AuthChallengeDisposition, URLCredential?) -> Void
+    ) {
+        let space = challenge.protectionSpace
+        guard space.authenticationMethod == NSURLAuthenticationMethodServerTrust,
+              space.host == "127.0.0.1", space.port == 54844,
+              let trust = space.serverTrust else {
+            print("ONESA_ACCOUNT_FIXTURE_TLS \(scenario):unexpected-challenge")
+            completionHandler(.cancelAuthenticationChallenge, nil)
+            return
+        }
+        guard let ca = SecCertificateCreateWithData(nil, caDER as CFData),
+              SecTrustSetPolicies(trust, SecPolicyCreateSSL(true, "127.0.0.1" as CFString)) == errSecSuccess,
+              SecTrustSetAnchorCertificates(trust, [ca] as CFArray) == errSecSuccess,
+              SecTrustSetAnchorCertificatesOnly(trust, true) == errSecSuccess,
+              SecTrustSetNetworkFetchAllowed(trust, false) == errSecSuccess,
+              SecTrustEvaluateWithError(trust, nil) else {
+            print("ONESA_ACCOUNT_FIXTURE_TLS \(scenario):rejected")
+            completionHandler(.cancelAuthenticationChallenge, nil)
+            return
+        }
+        print("ONESA_ACCOUNT_FIXTURE_TLS \(scenario):verified")
+        completionHandler(.useCredential, URLCredential(trust: trust))
+    }
+
+    func urlSession(
+        _ session: URLSession,
+        task: URLSessionTask,
+        willPerformHTTPRedirection response: HTTPURLResponse,
+        newRequest request: URLRequest,
+        completionHandler: @escaping (URLRequest?) -> Void
+    ) {
+        // The fixture control key is valid only on the original HTTPS origin.
+        completionHandler(nil)
+    }
+}
+
+private func fixtureErrorCode(_ error: NSError) -> String {
+    switch error.domain {
+    case NSURLErrorDomain where (-3000 ... -1).contains(error.code): return "url:\(error.code)"
+    case NSPOSIXErrorDomain where (1 ... 255).contains(error.code): return "posix:\(error.code)"
+    case NSOSStatusErrorDomain where (-100_000 ... -1).contains(error.code): return "osstatus:\(error.code)"
+    default: return "other:0"
+    }
+}
 
 final class AccountTests: XCTestCase {
     @MainActor private lazy var app = XCUIApplication()
@@ -318,17 +378,43 @@ final class AccountTests: XCTestCase {
     }
 
     @MainActor private func fixtureData(for request: URLRequest) async throws -> (Data, URLResponse) {
-        // These receipts are served by the disposable simulator fixture on the
-        // Mac host. Do not inherit a system proxy: some CI macOS images route
-        // loopback URLSession traffic through the corporate HTTP proxy even
-        // though the app's local API requests correctly bypass it.
+        let anchor = try XCTUnwrap(
+            ProcessInfo.processInfo.environment["ONESA_FIXTURE_CA_DER"].flatMap { Data(base64Encoded: $0) },
+            "Disposable fixture CA is available to XCTest"
+        )
         let configuration = URLSessionConfiguration.ephemeral
         configuration.timeoutIntervalForRequest = request.timeoutInterval
         configuration.timeoutIntervalForResource = request.timeoutInterval + 3
-        configuration.connectionProxyDictionary = [:]
-        let session = URLSession(configuration: configuration)
+        // Specify disabled proxy settings for the private loopback connection.
+        configuration.connectionProxyDictionary = [
+            "HTTPEnable": 0, "HTTPSEnable": 0, "SOCKSEnable": 0,
+            "ProxyAutoConfigEnable": 0, "ProxyAutoDiscoveryEnable": 0,
+        ]
+        let session = URLSession(
+            configuration: configuration,
+            delegate: FixtureSessionDelegate(caDER: anchor, scenario: scenario), delegateQueue: nil
+        )
         defer { session.invalidateAndCancel() }
-        return try await session.data(for: request)
+        do {
+            return try await session.data(for: request)
+        } catch {
+            let category: String
+            switch (error as? URLError)?.code {
+            case .timedOut: category = "timeout"
+            case .cannotConnectToHost, .networkConnectionLost, .notConnectedToInternet: category = "connection"
+            case .secureConnectionFailed, .serverCertificateHasBadDate, .serverCertificateUntrusted,
+                 .serverCertificateHasUnknownRoot, .serverCertificateNotYetValid: category = "tls"
+            case .cancelled, .userCancelledAuthentication: category = "cancelled"
+            default: category = "other"
+            }
+            print("ONESA_ACCOUNT_FIXTURE_TRANSPORT \(scenario):\(category)")
+            let failure = error as NSError
+            print("ONESA_ACCOUNT_FIXTURE_ERROR \(scenario):primary:\(fixtureErrorCode(failure))")
+            if let cause = failure.userInfo[NSUnderlyingErrorKey] as? NSError {
+                print("ONESA_ACCOUNT_FIXTURE_ERROR \(scenario):underlying:\(fixtureErrorCode(cause))")
+            }
+            throw error
+        }
     }
 
     @MainActor private func receivedStartAttempts() async throws -> Int {
@@ -488,7 +574,7 @@ final class AccountTests: XCTestCase {
         scenario = role + (warm ? ":warm" : ":cold")
         checkpoint("start")
         let address = role + "@example.test"
-        let accountHeading = app.staticTexts["Onesa account"]
+        let accountHeading = app.staticTexts["Drone account"]
         let signInButton = app.buttons["Sign in"]
         app.launch()
         if warm {
@@ -516,19 +602,15 @@ final class AccountTests: XCTestCase {
             accountHeading.exists && signInButton.exists && signInButton.isEnabled && signInButton.isHittable
         }), "Account sign-in is ready")
         checkpoint("account-screen-ready")
-        signInGeometry("before")
-        // A synthesized accessibility activation left this React Native control
-        // enabled on screen with zero starts at the fixture. Deliver one native
-        // touch inside the visible button, as a person would.
-        let visibleButton = signInButton.frame.intersection(app.frame)
-        _ = try XCTUnwrap(!visibleButton.isEmpty && !visibleButton.isNull ? true : nil,
-                          "Sign-in button has a visible touch target")
-        let center = CGVector(dx: visibleButton.midX - app.frame.minX,
-                              dy: visibleButton.midY - app.frame.minY)
         let previous = (role == "admin" ? 2 : 0) + (warm ? 1 : 0)
+        checkpoint("start-receipt-requested")
         let before = try await receivedStartAttempts()
         _ = try XCTUnwrap(before == previous ? true : nil, "No unexpected native sign-in attempt")
-        app.coordinate(withNormalizedOffset: .zero).withOffset(center).tap()
+        // This button is already hittable and uniquely identified by its label.
+        // Use the element tap instead of acquiring a separate normalized-coordinate
+        // hit point, where the hosted driver stopped during the cold admin flow.
+        checkpoint("sign-in-touch-requested")
+        signInButton.tap()
         checkpoint("sign-in-tapped")
         var observed = try await awaitStart(after: previous, seconds: 8)
         // XCTest can lose a tap while React Native settles the screen. Retry
@@ -547,13 +629,13 @@ final class AccountTests: XCTestCase {
             }
         }
         _ = try XCTUnwrap(observed == previous + 1 ? true : nil, "Exactly one real native sign-in request")
+        let privatePlanner = app.buttons[address]
         if warm {
             let reuse = "Continue as " + address
-            let returned = app.buttons["Open my field planner"]
             let reused = awaitBrowser {
-                if returned.exists { return true }
+                if privatePlanner.exists { return true }
                 if let web = self.inSheet(reuse, browserOnly: true) { web.buttons[reuse].tap() }
-                return returned.exists
+                return privatePlanner.exists
             }
             if !reused { browserFailureState() }
             XCTAssertTrue(reused, "Reused active Portal session without entering credentials")
@@ -565,6 +647,11 @@ final class AccountTests: XCTestCase {
             checkpoint("browser-ready")
             try await login(role, in: web, factor: factor, remember: true)
         }
+        // Successful sign-in opens the original account's private planner.
+        // Reopen its account sheet explicitly to verify the exact role.
+        let enteredPlanner = waitFor({ app.state == .runningForeground && privatePlanner.exists && privatePlanner.isHittable })
+        if !enteredPlanner { browserFailureState() }
+        try XCTUnwrap(enteredPlanner ? privatePlanner : nil, "OS callback opened the requested private planner").tap()
         let identity = app.staticTexts.matching(NSPredicate(format: "label CONTAINS %@", address)).firstMatch
         let returned = identity.waitForExistence(timeout: 45)
         if !returned { browserFailureState() }
@@ -572,16 +659,13 @@ final class AccountTests: XCTestCase {
         checkpoint("identity-returned")
         let assigned = role == "admin" ? "Portal administrator" : "Fixture workspace · operator"
         XCTAssertTrue(app.staticTexts[assigned].exists, "Expected account authority")
-        // Establish the private planner and its identity before destroying the process.
-        // The profile header can render while the native callback sheet is still dismissing.
         let openPlanner = app.buttons["Open my field planner"]
-        let privatePlanner = app.buttons[address]
         let canOpenPlanner = waitFor({ openPlanner.exists && openPlanner.isEnabled && openPlanner.isHittable })
         if !canOpenPlanner { browserFailureState() }
         try XCTUnwrap(canOpenPlanner ? openPlanner : nil, "Authenticated planner is ready to open").tap()
-        let enteredPlanner = waitFor({ app.state == .runningForeground && privatePlanner.exists && privatePlanner.isHittable })
-        if !enteredPlanner { browserFailureState() }
-        _ = try XCTUnwrap(enteredPlanner ? privatePlanner : nil, "Original account opens its private planner")
+        let reopenedOriginalPlanner = waitFor({ app.state == .runningForeground && privatePlanner.exists && privatePlanner.isHittable })
+        if !reopenedOriginalPlanner { browserFailureState() }
+        _ = try XCTUnwrap(reopenedOriginalPlanner ? privatePlanner : nil, "Original account reopens its private planner")
         checkpoint("private-planner-open")
         app.terminate()
         _ = try XCTUnwrap(app.wait(for: .notRunning, timeout: 15) ? true : nil, "Original planner process stopped")

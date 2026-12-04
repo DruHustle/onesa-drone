@@ -144,11 +144,15 @@ def main():
             if child.returncode != 0:
                 print("Portal browser checkpoints: " + ", ".join(portal_observations(child.stdout)), flush=True)
                 sys.exit(f"Android Chrome Portal form failed for {role} / {state} (stage {child.returncode})")
+            planner_account = f"{role}@example.test"
+            find("Mission planner", timeout=85)
+            find(planner_account)
+            tap(planner_account)
             find(label, timeout=85)
             find(f"Synthetic {role} · {role}@example.test")
             tap("Open my field planner")
             find("Mission planner")
-            find(f"{role}@example.test")
+            find(planner_account)
             print(f"PASS Android 13 Chrome Custom Tab / {role} / {state} / native role and planner", flush=True)
             if state == "signed-out":
                 expire_product_session(role)
