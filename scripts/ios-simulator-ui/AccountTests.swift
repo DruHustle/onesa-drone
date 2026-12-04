@@ -125,7 +125,7 @@ final class AccountTests: XCTestCase {
     }
 
     @MainActor private func signInGeometry(_ stage: String) {
-        let button = app.buttons["Sign in with Onesa"]
+        let button = app.buttons["Sign in"]
         guard button.exists else { return }
         let frame = button.frame
         let window = app.frame
@@ -157,7 +157,7 @@ final class AccountTests: XCTestCase {
         observed("auth-sheet-foreground", authSheet.state == .runningForeground)
         let consentPresent = browserConsentAlert() != nil
         observed("consent-continue-visible", consentPresent)
-        let signIn = app.buttons["Sign in with Onesa"]
+        let signIn = app.buttons["Sign in"]
         observed("sign-in-enabled", signIn.exists && signIn.isEnabled)
         observed("sign-in-disabled", signIn.exists && !signIn.isEnabled)
         observed("contacting-visible", app.staticTexts["Contacting Onesa…"].exists)
@@ -574,8 +574,8 @@ final class AccountTests: XCTestCase {
         scenario = role + (warm ? ":warm" : ":cold")
         checkpoint("start")
         let address = role + "@example.test"
-        let accountHeading = app.staticTexts["Onesa account"]
-        let signInButton = app.buttons["Sign in with Onesa"]
+        let accountHeading = app.staticTexts["Drone account"]
+        let signInButton = app.buttons["Sign in"]
         app.launch()
         if warm {
             XCTAssertTrue(app.staticTexts["Your Onesa session or workspace access has changed. Sign in again."].waitForExistence(timeout: 45), "Expired product session requires real sign-in")
@@ -629,13 +629,13 @@ final class AccountTests: XCTestCase {
             }
         }
         _ = try XCTUnwrap(observed == previous + 1 ? true : nil, "Exactly one real native sign-in request")
+        let privatePlanner = app.buttons[address]
         if warm {
             let reuse = "Continue as " + address
-            let returned = app.buttons["Open my field planner"]
             let reused = awaitBrowser {
-                if returned.exists { return true }
+                if privatePlanner.exists { return true }
                 if let web = self.inSheet(reuse, browserOnly: true) { web.buttons[reuse].tap() }
-                return returned.exists
+                return privatePlanner.exists
             }
             if !reused { browserFailureState() }
             XCTAssertTrue(reused, "Reused active Portal session without entering credentials")
@@ -647,6 +647,11 @@ final class AccountTests: XCTestCase {
             checkpoint("browser-ready")
             try await login(role, in: web, factor: factor, remember: true)
         }
+        // Successful sign-in opens the original account's private planner.
+        // Reopen its account sheet explicitly to verify the exact role.
+        let enteredPlanner = waitFor({ app.state == .runningForeground && privatePlanner.exists && privatePlanner.isHittable })
+        if !enteredPlanner { browserFailureState() }
+        try XCTUnwrap(enteredPlanner ? privatePlanner : nil, "OS callback opened the requested private planner").tap()
         let identity = app.staticTexts.matching(NSPredicate(format: "label CONTAINS %@", address)).firstMatch
         let returned = identity.waitForExistence(timeout: 45)
         if !returned { browserFailureState() }
@@ -654,16 +659,13 @@ final class AccountTests: XCTestCase {
         checkpoint("identity-returned")
         let assigned = role == "admin" ? "Portal administrator" : "Fixture workspace · operator"
         XCTAssertTrue(app.staticTexts[assigned].exists, "Expected account authority")
-        // Establish the private planner and its identity before destroying the process.
-        // The profile header can render while the native callback sheet is still dismissing.
         let openPlanner = app.buttons["Open my field planner"]
-        let privatePlanner = app.buttons[address]
         let canOpenPlanner = waitFor({ openPlanner.exists && openPlanner.isEnabled && openPlanner.isHittable })
         if !canOpenPlanner { browserFailureState() }
         try XCTUnwrap(canOpenPlanner ? openPlanner : nil, "Authenticated planner is ready to open").tap()
-        let enteredPlanner = waitFor({ app.state == .runningForeground && privatePlanner.exists && privatePlanner.isHittable })
-        if !enteredPlanner { browserFailureState() }
-        _ = try XCTUnwrap(enteredPlanner ? privatePlanner : nil, "Original account opens its private planner")
+        let reopenedOriginalPlanner = waitFor({ app.state == .runningForeground && privatePlanner.exists && privatePlanner.isHittable })
+        if !reopenedOriginalPlanner { browserFailureState() }
+        _ = try XCTUnwrap(reopenedOriginalPlanner ? privatePlanner : nil, "Original account reopens its private planner")
         checkpoint("private-planner-open")
         app.terminate()
         _ = try XCTUnwrap(app.wait(for: .notRunning, timeout: 15) ? true : nil, "Original planner process stopped")
