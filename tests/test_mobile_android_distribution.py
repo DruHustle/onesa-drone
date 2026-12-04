@@ -5,12 +5,35 @@ import hashlib
 import tempfile
 import unittest
 from pathlib import Path
+from unittest.mock import patch
 import zipfile
 
 from scripts.mobile_android_distribution import payload_hash, release_version, verify_signer
 
 
 class AndroidDistributionTests(unittest.TestCase):
+    def test_release_build_uses_pinned_settings_plugin_bootstrap(self):
+        from scripts import mobile_android_distribution as distribution
+
+        with (
+            tempfile.TemporaryDirectory() as folder,
+            patch.object(distribution.native, "prepare"),
+            patch.object(distribution.subprocess, "run", side_effect=RuntimeError("Observed Gradle command")) as run,
+            self.assertRaisesRegex(RuntimeError, "Observed Gradle command"),
+        ):
+            distribution.build(Path(folder) / "output")
+
+        args, kwargs = run.call_args
+        root = distribution.native.ROOT
+        android = root / distribution.native.MOBILE_PATH / "android"
+        self.assertEqual(args[0][:5], [
+            "bash", str(root / "scripts/mobile_release/android-gradle.sh"),
+            str(android / "gradlew"), "-p", str(android),
+        ])
+        self.assertIn(":app:assembleRelease", args[0])
+        self.assertIn("-PreactNativeArchitectures=arm64-v8a", args[0])
+        self.assertTrue(kwargs["check"])
+
     def test_release_application(self):
         metadata = "package: name='eu.onesa.drone' versionCode='1' versionName='0.1.0' platformBuildVersionCode='37'"
         self.assertEqual(release_version(metadata), {"versionName": "0.1.0", "versionCode": 1})

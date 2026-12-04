@@ -53,6 +53,7 @@ jobs:
         run: .venv311/bin/python -m pytest -q
       - name: Build and scan dependencies
         run: |
+          node --test scripts/test_rn_curl.mjs
           node --test scripts/test_vercel_package.mjs
           node --test scripts/release/vercel_transport_guard.test.cjs
           node --test scripts/release/probe_policy.test.mjs
@@ -167,7 +168,8 @@ jobs:
           for attempt in 1 2 3; do
             build_log="$RUNNER_TEMP/drone-android-build-$attempt.log"
             set +e
-            ./android/gradlew -p android :app:assembleDebug -PreactNativeArchitectures=arm64-v8a --no-daemon --console=plain 2>&1 | tee "$build_log"
+            bash ../../../scripts/mobile_release/android-gradle.sh android/gradlew -p android \
+              :app:assembleDebug -PreactNativeArchitectures=arm64-v8a --no-daemon --console=plain 2>&1 | tee "$build_log"
             build_status=${PIPESTATUS[0]}
             set -e
             if [ "$build_status" -eq 0 ]; then
@@ -233,12 +235,32 @@ jobs:
         run: npm ci --ignore-scripts --no-audit --no-fund
       - name: Generate iOS sources from the locked local Expo template
         run: python3 -m scripts.mobile_native_compile prepare --platform ios --output "$RUNNER_TEMP/drone-native-ios"
+      - name: Identify the exact React Native cache inputs
+        id: rn-version
+        working-directory: frontend/drone/mobile
+        run: |
+          version=$(node -p 'require("./package-lock.json").packages["node_modules/react-native"].version')
+          [[ "$version" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]]
+          echo "version=$version" >> "$GITHUB_OUTPUT"
+      - name: Cache only upstream React Native prebuilt archives
+        uses: actions/cache@668228422ae6a00e4ad889ee87cd7109ec5666a7 # v5.0.4
+        with:
+          path: |
+            ~/Library/Caches/ReactNative/reactnative-core-${{ steps.rn-version.outputs.version }}-debug.tar.gz
+            ~/Library/Caches/ReactNative/reactnative-core-${{ steps.rn-version.outputs.version }}-release.tar.gz
+            ~/Library/Caches/ReactNative/reactnative-dependencies-${{ steps.rn-version.outputs.version }}-debug.tar.gz
+            ~/Library/Caches/ReactNative/reactnative-dependencies-${{ steps.rn-version.outputs.version }}-release.tar.gz
+          key: drone-rn-ios-v1-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('frontend/drone/mobile/package-lock.json') }}
       - name: Record native toolchain and resolve local module pods
         working-directory: frontend/drone/mobile
         run: |
           xcodebuild -version
           pod --version
           "$GITHUB_WORKSPACE/scripts/ios-simulator-ui/run.sh" prepare
+      - name: Exercise the planner and encrypted draft on a fresh iPhone Simulator
+        env:
+          IOS_UI_SCREENSHOTS: ${{ runner.temp }}/store-screenshots
+        run: scripts/ios-simulator-ui/run.sh test
       - name: 'Release requirement: Compile arm64 iOS simulator without distribution signing'
         working-directory: frontend/drone/mobile
         run: >-
@@ -248,10 +270,6 @@ jobs:
           ENABLE_DEBUG_DYLIB=NO CODE_SIGNING_ALLOWED=NO build
       - name: 'Release requirement: Qualify iOS native output and source proof'
         run: python3 -m scripts.mobile_native_compile qualify --platform ios --output "$RUNNER_TEMP/drone-native-ios"
-      - name: Exercise the planner and encrypted draft on a fresh iPhone Simulator
-        env:
-          IOS_UI_SCREENSHOTS: ${{ runner.temp }}/store-screenshots
-        run: scripts/ios-simulator-ui/run.sh test
       - name: Retain only the signed-out planner failure image
         if: failure()
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
