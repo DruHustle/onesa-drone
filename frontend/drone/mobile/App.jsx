@@ -1,7 +1,7 @@
 import React, { useEffect, useMemo, useState } from "react";
 import {
-  Linking, Platform, Pressable, ScrollView, StatusBar, StyleSheet,
-  Text, TextInput, View, useColorScheme,
+  Platform, Pressable, ScrollView, StatusBar,
+  Text, View, useColorScheme,
 } from "react-native";
 import { SafeAreaProvider, SafeAreaView } from "react-native-safe-area-context";
 import Svg, { Circle, Line, Polyline, Rect, Text as SvgText } from "react-native-svg";
@@ -9,9 +9,15 @@ import * as SecureStore from "expo-secure-store";
 import {
   A77, PURPOSES, DEMO_ROUTE, MAX_WAYPOINTS, aircraftLocation,
   waypoint, inspectRoute, makeDraft, simulationPosition, physicalDispatchStatus,
+  HARDWARE_HANDOFF_REASON,
 } from "./src/mission-core.mjs";
 import { saveDraft, loadDrafts, deleteDraft } from "./src/mission-store.mjs";
-import { accountHome, enrollmentUrl, isEnrollmentReturn } from "./src/account-navigation.mjs";
+
+import { Body, Button, Input, Panel, styles } from "./src/field-ui.jsx";
+import BenchPanel from "./src/BenchPanel.jsx";
+import AccountHome from "./src/AccountHome.jsx";
+import {privateStore} from "./src/mobile-account.mjs";
+import ObservationLog from "./src/ObservationLog.jsx";
 
 const TABS = ["Plan", "Monitor", "Video", "Missions", "Aircraft"];
 const palette = dark => dark ? {
@@ -23,52 +29,6 @@ const palette = dark => dark ? {
   border:"#CCDDE1", brand:"#006D60", brandText:"#FFFFFF", accent:"#DDECEB",
   rail:"#E7F2F1", danger:"#A34A1A",
 };
-const styles = StyleSheet.create({
-  root:{ flex:1 }, scroll:{ flex:1 }, content:{ paddingHorizontal:16, paddingBottom:30, gap:14, maxWidth:720, alignSelf:"center", width:"100%" },
-  header:{ paddingHorizontal:18, paddingTop:10, paddingBottom:14, gap:5 },
-  eyebrow:{ fontSize:11, fontWeight:"800", letterSpacing:1.6, textTransform:"uppercase" },
-  brand:{ fontSize:25, fontWeight:"800" }, title:{ fontSize:21, fontWeight:"800" },
-  h3:{ fontSize:16, fontWeight:"700" }, body:{ fontSize:14, lineHeight:21 },
-  small:{ fontSize:12, lineHeight:18 }, label:{ fontSize:13, fontWeight:"700" },
-  card:{ borderWidth:1, borderRadius:15, padding:16, gap:12 },
-  row:{ flexDirection:"row", alignItems:"center", gap:10 },
-  wrap:{ flexDirection:"row", gap:8, flexWrap:"wrap" }, grow:{ flex:1 },
-  button:{ paddingHorizontal:14, minHeight:46, borderRadius:11, justifyContent:"center", alignItems:"center", borderWidth:1 },
-  buttonText:{ fontWeight:"800", fontSize:13, textAlign:"center" },
-  pill:{ minHeight:44, paddingHorizontal:13, paddingVertical:10, borderWidth:1, borderRadius:12, justifyContent:"center" },
-  input:{ minHeight:48, borderWidth:1, borderRadius:10, paddingHorizontal:12, fontSize:15 },
-  grid:{ flexDirection:"row", gap:9 }, half:{ flex:1, minWidth:0 },
-  item:{ borderTopWidth:1, paddingVertical:11, gap:5 },
-  tabRail:{ borderTopWidth:1, flexDirection:"row", paddingHorizontal:5 },
-  tab:{ flex:1, minHeight:60, justifyContent:"center", alignItems:"center", gap:3 },
-  tabText:{ fontSize:11, fontWeight:"700", textAlign:"center" },
-  marker:{ height:7, width:7, borderRadius:4 },
-  map:{ width:"100%", height:250, borderRadius:12, overflow:"hidden" },
-  media:{ height:215, borderRadius:13, justifyContent:"center", alignItems:"center", padding:20, gap:12 },
-  divider:{ height:1 }, notice:{ borderWidth:1, borderRadius:10, padding:12 },
-});
-function Panel({ children, colors }) {
-  return <View style={[styles.card,{backgroundColor:colors.surface,borderColor:colors.border}]}>{children}</View>;
-}
-function Body({ children, colors, muted=false, small=false, style }) {
-  return <Text style={[small?styles.small:styles.body,{color:muted?colors.muted:colors.text},style]}>{children}</Text>;
-}
-function Button({ children, onPress, colors, secondary=false, disabled=false, style }) {
-  return <Pressable accessibilityRole="button" accessibilityState={{disabled}} onPress={onPress}
-    disabled={disabled} style={({pressed})=>[styles.button,{borderColor:colors.brand,
-      backgroundColor:secondary?colors.surface:colors.brand,opacity:disabled?0.45:pressed?0.75:1},style]}>
-    <Text style={[styles.buttonText,{color:secondary?colors.brand:colors.brandText}]}>{children}</Text>
-  </Pressable>;
-}
-function Input({label,value,onChangeText,colors,placeholder,keyboardType="default",maxLength=80}) {
-  return <View style={{gap:6,flex:1}}>
-    <Text style={[styles.label,{color:colors.text}]}>{label}</Text>
-    <TextInput accessibilityLabel={label} value={value} onChangeText={onChangeText}
-      placeholder={placeholder} placeholderTextColor={colors.muted} keyboardType={keyboardType}
-      autoCorrect={false} maxLength={maxLength} selectionColor={colors.brand}
-      style={[styles.input,{backgroundColor:colors.surface,borderColor:colors.border,color:colors.text}]} />
-  </View>;
-}
 function RouteSketch({ points, marker, colors }) {
   const all = points.length ? points : DEMO_ROUTE;
   const lats = all.map(p=>p.lat), lons=all.map(p=>p.lon);
@@ -95,8 +55,9 @@ function RouteSketch({ points, marker, colors }) {
   </View>;
 }
 
-function Screen() {
-  const colors=palette(useColorScheme()==="dark");
+function Screen({account, colors, openAccount}) {
+  const scope = account?.storage_scope;
+  const store = useMemo(() => scope ? privateStore(SecureStore, scope) : SecureStore, [scope]);
   const [tab,setTab]=useState("Plan");
   const [purpose,setPurpose]=useState(PURPOSES[0].id);
   const [name,setName]=useState("Perimeter observation");
@@ -108,38 +69,12 @@ function Screen() {
   const [simulating,setSimulating]=useState(false);
   const [progress,setProgress]=useState(0);
   const [checks,setChecks]=useState([]);
-  const [notes,setNotes]=useState([]);
-  const [note,setNote]=useState("");
-  useEffect(()=>{
-    let active=true;
-    const receive = value => {
-      if(active && isEnrollmentReturn(value)) {
-        setNotice("Sign-up is complete. Sign in to continue.");
-        setTab("Aircraft");
-      }
-    };
-    const listener=Linking.addEventListener("url",event=>receive(event.url));
-    void Linking.getInitialURL().then(receive).catch(()=>{});
-    return ()=>{active=false;listener.remove();};
-  },[]);
-  async function openAccount(url) {
-    try { await Linking.openURL(url); }
-    catch { setNotice("Sign-in could not be opened. Check your internet connection and try again."); }
-  }
-  function registerAccount(tier) {
-    if(Platform.OS!=="ios" && Platform.OS!=="android") {
-      setNotice("Use the installed iOS or Android Drone app to return from enrollment.");
-      return;
-    }
-    void openAccount(enrollmentUrl(tier,Platform.OS));
-  }
-
   useEffect(()=>{
     let mounted=true;
-    loadDrafts(SecureStore).then(rows=>{if(mounted)setDrafts(rows);})
+    loadDrafts(store).then(rows=>{if(mounted)setDrafts(rows);})
       .catch(()=>{if(mounted)setNotice("Encrypted storage unavailable. Drafts are not saved.");});
     return ()=>{mounted=false;};
-  },[]);
+  },[store]);
   useEffect(()=>{
     if(!simulating)return;
     const timer=setInterval(()=>setProgress(p=>Math.min(1,p+0.018)),700);
@@ -168,8 +103,8 @@ function Screen() {
         title:name,purpose,points,id:"draft_"+Date.now().toString(36)+"_"+Math.floor(Math.random()*1e7).toString(36),
         now:Date.now(),
       });
-      await saveDraft(SecureStore,draft);
-      setDrafts(await loadDrafts(SecureStore));
+      await saveDraft(store,draft);
+      setDrafts(await loadDrafts(store));
       setNotice("Encrypted mission draft saved on this device. Nothing was dispatched.");
       setTab("Missions");
     }catch(error){setNotice(error.message||"Draft could not be saved");}
@@ -179,8 +114,8 @@ function Screen() {
     if(busy)return;
     setBusy(true);
     try{
-      await deleteDraft(SecureStore,id);
-      setDrafts(await loadDrafts(SecureStore));
+      await deleteDraft(store,id);
+      setDrafts(await loadDrafts(store));
       setNotice("Device-local draft deleted.");
     }catch{setNotice("Could not delete the encrypted draft.");}
     finally{setBusy(false);}
@@ -195,18 +130,7 @@ function Screen() {
     setPoints(DEMO_ROUTE.map(p=>({...p})));setProgress(0);setSimulating(false);
     setNotice("Illustrative points loaded, not your farm or actual aircraft GPS.");
   }
-  async function vendorApp(){
-    const url=Platform.OS==="ios"
-      ?"https://apps.apple.com/app/id6467178101"
-      :"https://play.google.com/store/apps/details?id=com.h8.chubory";
-    try{await Linking.openURL(url);}catch{setNotice("Open CHUBORY FLY in your device's app store.");}
-  }
-  function report(){
-    const text=note.trim();
-    if(text.length<3 || text.length>250){setNotice("Enter a short observation (3–250 characters).");return;}
-    setNotes(old=>[{text,at:new Date().toLocaleTimeString(),source:"local-simulation"},...old].slice(0,10));
-    setNote("");setNotice("Observation added to this session only. Not sent to an incident system.");
-  }
+
   const title={Plan:"Mission planner",Monitor:"Aircraft position",Video:"Video & evidence",Missions:"Encrypted drafts",Aircraft:"Aircraft & safety"}[tab];
   const hardware=aircraftLocation(),dispatch=physicalDispatchStatus();
   const planningChecks=[
@@ -220,6 +144,9 @@ function Screen() {
     <View style={[styles.header,{borderBottomColor:colors.border,borderBottomWidth:1}]}>
       <Text style={[styles.eyebrow,{color:colors.brand}]}>ONESA / FIELD OPERATIONS</Text>
       <Text style={[styles.brand,{color:colors.text}]}>Drone Mission Control</Text>
+      {openAccount
+        ? <Button secondary colors={colors} onPress={openAccount}>{account ? account.email : "Onesa account"}</Button>
+        : <Body colors={colors} small>Bench edition · Device-only records</Body>}
       <Body colors={colors} muted small>CHUBORY A77 prototype  ·  Offline planner  ·  No live aircraft connection</Body>
     </View>
     <ScrollView style={styles.scroll} contentContainerStyle={styles.content}
@@ -277,7 +204,7 @@ function Screen() {
           <Body colors={colors}>{review?review.distance_m.toLocaleString()+" m estimated ground route":"Add at least two distinct waypoints."}</Body>
           <Body colors={colors} muted small>No terrain clearance, flight endurance, GPS, airspace or payload feasibility has been confirmed.</Body>
           <View style={styles.wrap}>
-            <Button colors={colors} disabled={!review||busy} onPress={save}>{busy?"Saving…":"Save encrypted draft"}</Button>
+            <Button testID="planner-save-draft" colors={colors} disabled={!review||busy} onPress={save}>{busy?"Saving…":"Save encrypted draft"}</Button>
             <Button colors={colors} secondary disabled={!review} onPress={()=>{setTab("Monitor");setSimulating(true);setProgress(0);}}>Preview simulation</Button>
           </View>
         </Panel>
@@ -293,7 +220,7 @@ function Screen() {
         <Panel colors={colors}>
           <View style={styles.row}>
             <Text style={[styles.h3,styles.grow,{color:colors.text}]}>Synthetic route replay</Text>
-            <Body colors={colors} small muted>{Math.round(progress*100)}%</Body>
+            <Body colors={colors} small muted testID="replay-progress">{Math.round(progress*100)}%</Body>
           </View>
           <RouteSketch points={points} marker={marker} colors={colors}/>
           <Body colors={colors} muted small>{marker?"SIMULATED POSITION: "+marker.lat.toFixed(6)+", "+marker.lon.toFixed(6):"Set at least two waypoints on the Plan tab to start."}</Body>
@@ -305,27 +232,18 @@ function Screen() {
           </View>
           <Body colors={colors} muted small>Demo marker is calculated locally. It is never transmitted to, or read from, the aircraft.</Body>
         </Panel>
-        <Panel colors={colors}>
-          <Text style={[styles.h3,{color:colors.text}]}>Human observations</Text>
-          <Input label="Inspection note" value={note} onChangeText={setNote} colors={colors}
-            placeholder="E.g. fence area requires review" maxLength={250}/>
-          <Button colors={colors} secondary onPress={report}>Add to session log</Button>
-          {notes.map((entry,i)=><View key={i} style={[styles.item,{borderColor:colors.border}]}>
-            <Body colors={colors}>{entry.text}</Body>
-            <Body colors={colors} muted small>{entry.at} · Local note, not an alert</Body>
-          </View>)}
-        </Panel>
       </>}
+      <ObservationLog store={store} active={tab==="Monitor"} colors={colors}/>
 
       {tab==="Video" && <>
         <Panel colors={colors}>
-          <Text style={[styles.h3,{color:colors.text}]}>Inspection camera</Text>
+          <Text style={[styles.h3,{color:colors.text}]}>Camera integration unavailable</Text>
           <View style={[styles.media,{backgroundColor:colors.rail}]}>
             <Text style={[styles.title,{color:colors.text}]}>No live feed</Text>
-            <Body colors={colors} muted style={{textAlign:"center"}}>A77 video is available through its own Wi-Fi companion app. An authenticated stream bridge is not verified.</Body>
+            <Body colors={colors} muted style={{textAlign:"center"}}>A77 camera/video capability and pairing are unverified. Onesa has no live camera feed.</Body>
           </View>
-          <Button colors={colors} onPress={vendorApp}>Open CHUBORY FLY</Button>
-          <Body colors={colors} muted small>Use the manufacturer's control app while flying. This screen does not mirror, relay, record or stream camera footage.</Body>
+          <Body colors={colors} muted small>{HARDWARE_HANDOFF_REASON}</Body>
+          <Body colors={colors} muted small>This screen does not mirror, relay, record or stream camera footage, and it cannot authorize flight.</Body>
         </Panel>
         <Panel colors={colors}>
           <Text style={[styles.h3,{color:colors.text}]}>Future video integration gates</Text>
@@ -340,10 +258,11 @@ function Screen() {
           <Body colors={colors} muted small>Drafts use iOS Keychain or Android Keystore. They are not synced to Onesa servers or sent to your aircraft.</Body>
           {!drafts.length && <Body colors={colors}>No saved routes yet. Create one under Plan.</Body>}
           {drafts.map(d=><View key={d.id} style={[styles.item,{borderColor:colors.border}]}>
-            <Text style={[styles.h3,{color:colors.text}]}>{d.title}</Text>
-            <Body colors={colors} muted small>{PURPOSES.find(p=>p.id===d.purpose)?.label} · {d.waypoints.length} points · {d.distance_m} m · DRAFT</Body>
+            <Text style={[styles.h3,{color:colors.text}]}>{d.unreadable ? "Unreadable draft" : d.title}</Text>
+            {d.unreadable ? <Body colors={colors} muted small>The saved data is still on this device. Delete it to free this slot.</Body> :
+              <Body colors={colors} muted small>{PURPOSES.find(p=>p.id===d.purpose)?.label} · {d.waypoints.length} points · {d.distance_m} m · DRAFT</Body>}
             <View style={styles.wrap}>
-              <Button colors={colors} secondary onPress={()=>load(d)}>Open route</Button>
+              {!d.unreadable && <Button colors={colors} secondary onPress={()=>load(d)}>Open route</Button>}
               <Button colors={colors} secondary disabled={busy} onPress={()=>remove(d.id)}>Delete</Button>
             </View>
           </View>)}
@@ -352,17 +271,9 @@ function Screen() {
 
       {tab==="Aircraft" && <>
         <Panel colors={colors}>
-          <Text style={[styles.h3,{color:colors.text}]}>Account</Text>
-          <Body colors={colors} muted>Sign up in your browser.</Body>
-          <View style={styles.wrap}>
-            <Button colors={colors} onPress={()=>registerAccount("user")}>Sign up</Button>
-            <Button colors={colors} secondary onPress={()=>{void openAccount(accountHome);}}>Account settings</Button>
-          </View>
-        </Panel>
-        <Panel colors={colors}>
           <Text style={[styles.h3,{color:colors.text}]}>{A77.manufacturer} · {A77.model}</Text>
           {[
-            ["Connection", "CHUBORY FLY over local Wi-Fi"],
+            ["Onesa aircraft connection", "Disconnected"],
             ["Position / GPS", "Unverified"],
             ["Real-time cloud video", "No supported relay"],
             ["Waypoint dispatch", "Disabled"],
@@ -372,7 +283,7 @@ function Screen() {
             <Body colors={colors} muted small>{a}</Body>
             <Body colors={colors} small style={{textAlign:"right",maxWidth:"60%"}}>{b}</Body>
           </View>)}
-          <Button colors={colors} secondary onPress={vendorApp}>Open CHUBORY FLY</Button>
+          <Body colors={colors} muted small>{HARDWARE_HANDOFF_REASON}</Body>
           <Body colors={colors} muted small>{dispatch.reason}</Body>
         </Panel>
         <Panel colors={colors}>
@@ -388,9 +299,10 @@ function Screen() {
           <Body colors={colors} muted small>{checks.length} / {planningChecks.length} reviewed · Physical dispatch remains locked.</Body>
         </Panel>
       </>}
+      <BenchPanel store={store} visible={tab==="Aircraft"} colors={colors}/>
     </ScrollView>
     <View style={[styles.tabRail,{borderColor:colors.border,backgroundColor:colors.surface}]}>
-      {TABS.map(next=><Pressable key={next} accessibilityRole="tab"
+      {TABS.map(next=><Pressable key={next} testID={"planner-tab-"+next} accessibilityRole="tab"
         accessibilityState={{selected:next===tab}} onPress={()=>setTab(next)} style={styles.tab}>
         <View style={[styles.marker,{backgroundColor:next===tab?colors.brand:"transparent"}]}/>
         <Text style={[styles.tabText,{color:next===tab?colors.brand:colors.muted}]}>{next}</Text>
@@ -398,6 +310,15 @@ function Screen() {
     </View>
   </SafeAreaView>;
 }
+export function OfflineBenchApp() {
+  const colors = palette(useColorScheme() === "dark");
+  return <SafeAreaProvider><Screen colors={colors}/></SafeAreaProvider>;
+}
+
 export default function App() {
-  return <SafeAreaProvider><Screen/></SafeAreaProvider>;
+  const colors = palette(useColorScheme() === "dark");
+  return <SafeAreaProvider><AccountHome colors={colors}>
+    {(account, openAccount) => <Screen key={account?.storage_scope || "device"} colors={colors}
+      account={account} openAccount={openAccount}/>}
+  </AccountHome></SafeAreaProvider>;
 }

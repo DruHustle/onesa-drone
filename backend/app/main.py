@@ -14,6 +14,7 @@ from fastapi import FastAPI, Request, Response, HTTPException, Depends, Header
 from fastapi.responses import StreamingResponse, JSONResponse, RedirectResponse
 from sqlalchemy import select, func, text
 from sqlalchemy.exc import SQLAlchemyError
+from .mobile_identity import install_mobile_identity, mobile_callback, is_mobile_state
 from .monitoring import Hysteresis
 from .config import Settings
 from .db import Store
@@ -52,10 +53,9 @@ from .service import (
     idempotent,
     create_mission,
     command,
-    advance,
+    checkpoint_active_missions,
     policy,
 )
-from autonomy.decision_engine.states import ACTIVE
 from autonomy.mission_planning.dispatch import sequence_deliveries, MAX_DELIVERIES, MAX_AIRCRAFT
 from integrations.onesa_ai.adapter import configured as ai_configured
 from integrations.mavlink.plan import PlanError, preview_plan
@@ -76,6 +76,7 @@ def create_app(settings=None):
     health = {
         "worker_last_tick": None,
         "worker_failures": 0,
+        "worker_mission_errors": 0,
         "started": time.time(),
         "requests": 0,
         "streams": 0,
@@ -84,38 +85,63 @@ def create_app(settings=None):
     }
 
     def checkpoint_pass():
-        with store.session() as db:
-            tenants = list(db.scalars(select(Tenant.id).limit(1000)))
-        active_count = 0
-        for tenant in tenants:
-            with store.transaction(tenant) as db:
-                missions = list(
-                    db.scalars(
-                        select(Mission)
-                        .where(Mission.tenant_id == tenant, Mission.state.in_(ACTIVE))
-                        .limit(32)
-                    )
+        mission_errors = 0
+
+        def report_mission_error(tenant_id, mission_id, error):
+            nonlocal mission_errors
+            mission_errors += 1
+            log.error(
+                j(
+                    {
+                        "event": "simulation_mission_checkpoint_failed",
+                        "mode": "simulation",
+                        "tenant_id": tenant_id,
+                        "mission_id": mission_id,
+                        "error_type": type(error).__name__,
+                    }
                 )
-                active_count += len(missions)
-                for m in missions:
-                    advance(db, m, cfg.telemetry_limit)
-        return active_count
+            )
+
+        active_count = checkpoint_active_missions(
+            store, cfg.telemetry_limit, on_error=report_mission_error
+        )
+        return active_count, mission_errors
 
     async def worker():
         while True:
             wake.clear()
+            health["worker_mission_errors"] = 0
             try:
-                active_count = await asyncio.to_thread(checkpoint_pass)
-                health["worker_idle"] = active_count == 0
+                active_count, mission_errors = await asyncio.to_thread(checkpoint_pass)
+                health["worker_idle"] = active_count == 0 and mission_errors == 0
                 health["worker_last_tick"] = time.time()
                 health["worker_failures"] = 0
-                worker_monitor.observe(True)
+                health["worker_mission_errors"] = mission_errors
+                worker_monitor.observe(mission_errors == 0)
             except SQLAlchemyError:
                 health["worker_failures"] += 1
                 changed = worker_monitor.observe(False)
                 if changed:
                     log.error(j({"event": "simulation_storage_degraded", "mode": "simulation"}))
-            if not health["worker_failures"] and health["worker_idle"]:
+            except Exception as error:
+                # A programming/data error outside an individual mission must
+                # not silently terminate the long-lived worker task.
+                health["worker_failures"] += 1
+                health["last_error"] = type(error).__name__
+                changed = worker_monitor.observe(False)
+                if changed:
+                    log.error(
+                        j(
+                            {
+                                "event": "simulation_worker_unexpected_failure",
+                                "mode": "simulation",
+                                "error_type": type(error).__name__,
+                            }
+                        )
+                    )
+            if health["worker_mission_errors"]:
+                await asyncio.sleep(min(30, 2 ** min(health["worker_mission_errors"], 5)))
+            elif not health["worker_failures"] and health["worker_idle"]:
                 # No keepalive polling that would pin a scale-to-zero database awake.
                 store.engine.dispose()
                 await wake.wait()
@@ -364,6 +390,8 @@ def create_app(settings=None):
     def auth_config():
         return {"shared_account": bool(identity_service)}
 
+    install_mobile_identity(app, identity_service, limiter)
+
     @app.post("/api/v1/auth/identity/start")
     def identity_start(data: IdentityStart, request: Request, response: Response):
         origin(request)
@@ -410,12 +438,12 @@ def create_app(settings=None):
                 raise identity_protocol.IdentityError(
                     "identity_callback_invalid", "Sign-in has expired. Please start again"
                 )
+            if is_mobile_state(state):
+                return mobile_callback(identity_service, state, code, error)
             pending = identity_service.consume(state, request.cookies.get(TRANSACTION_COOKIE, ""))
             if error:
                 raise identity_protocol.IdentityError("identity_cancelled", "Sign-in was cancelled")
-            central_token = identity_protocol.exchange_code(
-                identity_service.config, code, identity_service.decrypt(pending.encrypted_verifier)
-            )
+            central_token = identity_service.exchange(code, pending)
             account = identity_protocol.validate_session(identity_service.config, central_token)
             if pending.subject and account.subject != pending.subject:
                 raise identity_protocol.IdentityError(
@@ -588,7 +616,12 @@ def create_app(settings=None):
                         return
                     yield "event: telemetry\ndata: " + j(data) + "\n\n"
                     await asyncio.sleep(1)
-            except (HTTPException, identity_protocol.IdentityError):
+            except identity_protocol.IdentityError as error:
+                if error.status >= 500:
+                    yield 'event: unavailable\ndata: {"reason":"identity"}\n\n'
+                else:
+                    yield "event: expired\ndata: {}\n\n"
+            except HTTPException:
                 yield "event: expired\ndata: {}\n\n"
             except SQLAlchemyError:
                 yield 'event: unavailable\ndata: {"reason":"storage"}\n\n'
@@ -766,7 +799,11 @@ def create_app(settings=None):
                 )
                 return aircraft_out(row)
 
-            return idempotent(db, a["tenant_id"], a["id"], k, {"path": identifier, **data.model_dump()}, run)
+            return idempotent(
+                db, a["tenant_id"], a["id"], k,
+                {"path": identifier, **data.model_dump(exclude={"expires_at"})}, run,
+                expires_at=data.expires_at,
+            )
 
     @app.post("/api/v1/missions", status_code=201)
     def new_mission(data: MissionIn, request: Request, a=Depends(operator), k=Depends(key)):
@@ -790,8 +827,9 @@ def create_app(settings=None):
                 a["tenant_id"],
                 a["id"],
                 k,
-                {"path": identifier, **data.model_dump()},
+                {"path": identifier, **data.model_dump(exclude={"expires_at"})},
                 lambda: command(db, a["tenant_id"], a["id"], identifier, data, request.state.correlation),
+                expires_at=data.expires_at,
             )
         app.state.loop.call_soon_threadsafe(wake.set)
         return result
@@ -804,15 +842,15 @@ def create_app(settings=None):
                 db.scalars(
                     select(MissionEvent)
                     .where(MissionEvent.mission_id == identifier, MissionEvent.tenant_id == a["tenant_id"])
-                    .order_by(MissionEvent.at)
-                    .limit(1000)
+                    .order_by(MissionEvent.at.desc(), MissionEvent.id.desc())
+                    .limit(1001)
                 )
             )
             telemetry = list(
                 db.scalars(
                     select(Telemetry)
                     .where(Telemetry.mission_id == identifier, Telemetry.tenant_id == a["tenant_id"])
-                    .order_by(Telemetry.seq)
+                    .order_by(Telemetry.seq.desc())
                     .limit(cfg.telemetry_limit)
                 )
             )
@@ -825,9 +863,10 @@ def create_app(settings=None):
                         "detail": json.loads(e.detail),
                         "correlation_id": e.correlation_id,
                     }
-                    for e in events
+                    for e in reversed(events[:1000])
                 ],
-                "telemetry": [json.loads(t.payload) for t in telemetry],
+                "events_truncated": len(events) > 1000,
+                "telemetry": [json.loads(t.payload) for t in reversed(telemetry)],
                 "mode": "simulation",
                 "retention_samples": cfg.telemetry_limit,
             }

@@ -22,27 +22,13 @@ const errors: Record<string, string> = {
     "Your account is ready. Ask an administrator for Drone access.",
 };
 
-// Account enrollment is separate from Drone's existing-user OIDC flow.
-// Use only the fixed Identity return registry for this product; never accept a
-// caller-provided return URL or take an administrator straight to Drone roles.
-export const droneRegistrationUrl = (tier: "user" | "admin") =>
-  "https://account.onesa.eu/register?audience=" +
-  tier +
-  "&product=drone&platform=web";
-
 export function accountError(): string {
   const url = new URL(location.href);
   const code = url.searchParams.get("account_error");
-  const registered = url.searchParams.get("registration") === "complete";
-  if (!code && !url.searchParams.has("registration")) return "";
+  if (!code) return "";
   url.searchParams.delete("account_error");
-  url.searchParams.delete("registration");
   history.replaceState(null, "", url.pathname + url.search + url.hash);
-  if (code)
-    return errors[code] || "Sign-in could not be completed. Please try again.";
-  return registered
-    ? "Your Onesa registration was received. Account and Drone workspace access may require administrator approval before operations can open."
-    : "";
+  return errors[code] || "Sign-in could not be completed. Please try again.";
 }
 
 export async function startSharedSignIn(reauthenticate = false) {
@@ -56,8 +42,10 @@ export async function startSharedSignIn(reauthenticate = false) {
     ["127.0.0.1", "localhost"].includes(location.hostname) &&
     ["127.0.0.1", "localhost"].includes(target.hostname);
   if (target.protocol !== "https:" && !(local && target.protocol === "http:"))
-    throw new Error("The Sign-in address is unavailable.");
-  window.location.assign(target.href);
+    throw new Error("The sign-in address is unavailable.");
+  const registrationReturn = new URL(window.location.href).searchParams.get("registration") === "complete";
+  if (!reauthenticate && registrationReturn) window.location.replace(target.href);
+  else window.location.assign(target.href);
 }
 
 export function WorkspaceChooser({
