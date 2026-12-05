@@ -13,7 +13,7 @@ concurrency:
 jobs:
   verification:
     if: ${{ github.event.repository.private == false || vars.ONESA_PRIVATE_HOSTED_VALIDATION_ENABLED == 'true' }}
-    runs-on: ubuntu-latest
+    runs-on: ${{ fromJSON(!github.event.pull_request.head.repo.fork && vars.ONESA_LINUX_RUNNER || '"ubuntu-latest"') }}
     timeout-minutes: 20
     services:
       postgres:
@@ -94,7 +94,7 @@ jobs:
           retention-days: 1
           if-no-files-found: error
   mobile:
-    runs-on: ubuntu-24.04
+    runs-on: ${{ fromJSON(!github.event.pull_request.head.repo.fork && vars.ONESA_LINUX_RUNNER || '"ubuntu-24.04"') }}
     timeout-minutes: 25
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
@@ -114,7 +114,7 @@ jobs:
           node --input-type=module -e "import {readFileSync} from 'node:fs'; const c=JSON.parse(readFileSync('app.json')); if(c.expo.extra.hardwareFlightEnabled!==false||c.expo.extra.simulationOnly!==true)process.exit(1);"
   mobile-android:
     needs: mobile
-    runs-on: ubuntu-24.04
+    runs-on: ${{ fromJSON(!github.event.pull_request.head.repo.fork && vars.ONESA_ANDROID_RUNNER || '"ubuntu-24.04"') }}
     timeout-minutes: 40
     env:
       CI: '1'
@@ -195,7 +195,7 @@ jobs:
           compression-level: 6
   mobile-ios:
     needs: mobile
-    runs-on: macos-26
+    runs-on: ${{ fromJSON(!github.event.pull_request.head.repo.fork && vars.ONESA_MAC_RUNNER || '"macos-26"') }}
     timeout-minutes: 50
     env:
       CI: '1'
