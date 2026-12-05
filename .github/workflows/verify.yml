@@ -94,7 +94,8 @@ jobs:
           retention-days: 1
           if-no-files-found: error
   mobile:
-    runs-on: ${{ fromJSON(!github.event.pull_request.head.repo.fork && vars.ONESA_LINUX_RUNNER || '"ubuntu-24.04"') }}
+    # Expo export runs an x86-64-only Hermes compiler; keep this job off the ARM64 local runner.
+    runs-on: ubuntu-24.04
     timeout-minutes: 25
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
