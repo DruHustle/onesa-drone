@@ -12,7 +12,7 @@ concurrency:
   cancel-in-progress: true
 jobs:
   verification:
-    if: ${{ github.event.repository.private == false || vars.ONESA_PRIVATE_HOSTED_VALIDATION_ENABLED == 'true' }}
+    if: ${{ github.event.repository.private == false || vars.ONESA_PRIVATE_HOSTED_VALIDATION_ENABLED == 'true' || vars.ONESA_LINUX_RUNNER != '' }}
     runs-on: ${{ fromJSON(!github.event.pull_request.head.repo.fork && vars.ONESA_LINUX_RUNNER || '"ubuntu-latest"') }}
     timeout-minutes: 20
     services:
@@ -126,10 +126,10 @@ jobs:
           EXPECTED_PRIVATE: ${{ github.event.repository.private }}
           PRIVATE_VALIDATION_ENABLED: ${{ vars.ONESA_PRIVATE_HOSTED_VALIDATION_ENABLED }}
         run: |
-          test "$RUNNER_ENVIRONMENT" = github-hosted
+          [ "$RUNNER_ENVIRONMENT" = self-hosted ] || test "$RUNNER_ENVIRONMENT" = github-hosted
           actual=$(gh api "repos/$GITHUB_REPOSITORY" --jq ".private")
           test "$actual" = "$EXPECTED_PRIVATE" || { echo "Repository visibility changed"; exit 1; }
-          if [ "$actual" = true ] && [ "$PRIVATE_VALIDATION_ENABLED" != true ]; then
+          if [ "$actual" = true ] && [ "$PRIVATE_VALIDATION_ENABLED" != true ] && [ "$RUNNER_ENVIRONMENT" != self-hosted ]; then
             echo "Private hosted verification requires explicit included-allowance opt-in"
             exit 1
           fi
@@ -207,10 +207,10 @@ jobs:
           EXPECTED_PRIVATE: ${{ github.event.repository.private }}
           PRIVATE_VALIDATION_ENABLED: ${{ vars.ONESA_PRIVATE_HOSTED_VALIDATION_ENABLED }}
         run: |
-          test "$RUNNER_ENVIRONMENT" = github-hosted
+          [ "$RUNNER_ENVIRONMENT" = self-hosted ] || test "$RUNNER_ENVIRONMENT" = github-hosted
           actual=$(gh api "repos/$GITHUB_REPOSITORY" --jq ".private")
           test "$actual" = "$EXPECTED_PRIVATE" || { echo "Repository visibility changed"; exit 1; }
-          if [ "$actual" = true ] && [ "$PRIVATE_VALIDATION_ENABLED" != true ]; then
+          if [ "$actual" = true ] && [ "$PRIVATE_VALIDATION_ENABLED" != true ] && [ "$RUNNER_ENVIRONMENT" != self-hosted ]; then
             echo "Private hosted verification requires explicit included-allowance opt-in"
             exit 1
           fi
