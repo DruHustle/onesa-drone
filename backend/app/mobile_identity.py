@@ -9,7 +9,7 @@ from pydantic import BaseModel, ConfigDict, Field
 
 from . import onesa_identity as protocol
 from .identity import IdentitySession, IdentityTransaction
-from .security import digest
+from .security import client_address, digest
 
 
 class MobileExchange(BaseModel):
@@ -52,7 +52,7 @@ def install_mobile_identity(app, service, limiter):
     @app.post("/api/v1/auth/mobile/start")
     def mobile_start(request: Request):
         enabled()
-        limiter.check("identity-login:" + (request.client.host if request.client else "unknown"), 12)
+        limiter.check("identity-login:" + client_address(request, app.state.settings.trusted_proxies), 12)
         pending = service.begin(mobile=True)
         return {
             "state": pending.state,

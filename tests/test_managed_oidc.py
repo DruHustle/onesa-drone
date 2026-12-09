@@ -93,6 +93,8 @@ def test_provider_exchange_and_local_key_restart(signed):
         ({NS + "products": ["ai"]}, {}),
         ({NS + "user_id": "member@example.com"}, {}),
         ({NS + "roles": ["admin"]}, {}),
+        ({NS + "roles": ["administrator"]}, {}),
+        ({NS + "roles": ["administrator"], NS + "mfa_time": int(time.time()) - 900}, {}),
         ({"exp": int(time.time()) + 600}, {}),
         ({"exp": 10}, {}),
         ({}, {"sub": "other"}),
@@ -199,3 +201,10 @@ def test_web_and_native_callbacks_preserve_local_workspace_when_issuer_is_unavai
         with store.transaction() as db:
             db.delete(db.get(ManagedMembership, (stable, allowed_id)))
         assert client.get("/api/v1/operations").status_code == 403
+
+
+@pytest.mark.parametrize("role", ["admin", "administrator"])
+def test_product_administrator_with_recent_mfa_is_accepted(signed, role):
+    config, uid, pair = signed
+    account = validate(config, json.dumps(pair({NS + "roles": [role], NS + "mfa_time": int(time.time()) - 10})))
+    assert account.subject == uid and account.amr == ("mfa",) and account.product_roles == {"drone": role}

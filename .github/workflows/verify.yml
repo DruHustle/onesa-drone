@@ -12,8 +12,8 @@ concurrency:
   cancel-in-progress: true
 jobs:
   verification:
-    if: ${{ github.event.repository.private == false || vars.ONESA_PRIVATE_HOSTED_VALIDATION_ENABLED == 'true' }}
-    runs-on: ubuntu-latest
+    if: ${{ github.event.repository.private == false || vars.ONESA_PRIVATE_HOSTED_VALIDATION_ENABLED == 'true' || vars.ONESA_LINUX_RUNNER != '' }}
+    runs-on: ${{ fromJSON(!github.event.pull_request.head.repo.fork && vars.ONESA_LINUX_RUNNER || '"ubuntu-latest"') }}
     timeout-minutes: 20
     services:
       postgres:
@@ -95,6 +95,7 @@ jobs:
           retention-days: 1
           if-no-files-found: error
   mobile:
+    # Expo export runs an x86-64-only Hermes compiler; keep this job off the ARM64 local runner.
     runs-on: ubuntu-24.04
     timeout-minutes: 25
     steps:
@@ -115,7 +116,7 @@ jobs:
           node --input-type=module -e "import {readFileSync} from 'node:fs'; const c=JSON.parse(readFileSync('app.json')); if(c.expo.extra.hardwareFlightEnabled!==false||c.expo.extra.simulationOnly!==true)process.exit(1);"
   mobile-android:
     needs: mobile
-    runs-on: ubuntu-24.04
+    runs-on: ${{ fromJSON(!github.event.pull_request.head.repo.fork && vars.ONESA_ANDROID_RUNNER || '"ubuntu-24.04"') }}
     timeout-minutes: 40
     env:
       CI: '1'
@@ -127,10 +128,10 @@ jobs:
           EXPECTED_PRIVATE: ${{ github.event.repository.private }}
           PRIVATE_VALIDATION_ENABLED: ${{ vars.ONESA_PRIVATE_HOSTED_VALIDATION_ENABLED }}
         run: |
-          test "$RUNNER_ENVIRONMENT" = github-hosted
+          [ "$RUNNER_ENVIRONMENT" = self-hosted ] || test "$RUNNER_ENVIRONMENT" = github-hosted
           actual=$(gh api "repos/$GITHUB_REPOSITORY" --jq ".private")
           test "$actual" = "$EXPECTED_PRIVATE" || { echo "Repository visibility changed"; exit 1; }
-          if [ "$actual" = true ] && [ "$PRIVATE_VALIDATION_ENABLED" != true ]; then
+          if [ "$actual" = true ] && [ "$PRIVATE_VALIDATION_ENABLED" != true ] && [ "$RUNNER_ENVIRONMENT" != self-hosted ]; then
             echo "Private hosted verification requires explicit included-allowance opt-in"
             exit 1
           fi
@@ -197,7 +198,7 @@ jobs:
           compression-level: 6
   mobile-ios:
     needs: mobile
-    runs-on: macos-26
+    runs-on: ${{ fromJSON(!github.event.pull_request.head.repo.fork && vars.ONESA_MAC_RUNNER || '"macos-26"') }}
     timeout-minutes: 50
     env:
       CI: '1'
@@ -212,10 +213,10 @@ jobs:
           EXPECTED_PRIVATE: ${{ github.event.repository.private }}
           PRIVATE_VALIDATION_ENABLED: ${{ vars.ONESA_PRIVATE_HOSTED_VALIDATION_ENABLED }}
         run: |
-          test "$RUNNER_ENVIRONMENT" = github-hosted
+          [ "$RUNNER_ENVIRONMENT" = self-hosted ] || test "$RUNNER_ENVIRONMENT" = github-hosted
           actual=$(gh api "repos/$GITHUB_REPOSITORY" --jq ".private")
           test "$actual" = "$EXPECTED_PRIVATE" || { echo "Repository visibility changed"; exit 1; }
-          if [ "$actual" = true ] && [ "$PRIVATE_VALIDATION_ENABLED" != true ]; then
+          if [ "$actual" = true ] && [ "$PRIVATE_VALIDATION_ENABLED" != true ] && [ "$RUNNER_ENVIRONMENT" != self-hosted ]; then
             echo "Private hosted verification requires explicit included-allowance opt-in"
             exit 1
           fi

@@ -39,14 +39,21 @@ export const droneRegistration =
 export default function ProductOverview() {
   return (
     <main className="drone-overview">
-      <header>
+      <header className="drone-overview-hero">
+        <span className="wordmark">
+          ONESA <small>DRONE</small>
+        </span>
+        <p className="eyebrow">AERIAL LOGISTICS · SIMULATION ONLY</p>
         <h1>Onesa Drone</h1>
         <p>Plan missions, manage a simulated fleet and review delivery operations.</p>
         <p>Flight, routes and telemetry in this product are simulated.</p>
         <nav aria-label="Onesa Drone account">
-          <a href="/console">Sign in</a>
-          <a href={droneRegistration + "&audience=user"}>Create an Onesa account</a>
+          <a className="overview-action overview-primary" href="/console">Sign in</a>
+          <a className="overview-action" href={droneRegistration + "&audience=user"}>Create an Onesa account</a>
         </nav>
+        <div className="login-orbit" aria-hidden="true">
+          ✧
+        </div>
       </header>
       <section aria-labelledby="drone-features">
         <h2 id="drone-features">Drone features</h2>
@@ -65,6 +72,10 @@ export default function ProductOverview() {
         </ul>
       </section>
       <MobileDownloads />
+      <p className="fine">
+        Aircraft performance and environments are illustrative. This software does not
+        authorize physical flight. <a href="https://onesa.eu/en/privacy">Privacy</a>
+      </p>
     </main>
   );
 }

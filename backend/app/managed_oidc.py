@@ -131,8 +131,9 @@ def validate(config: IdentityConfig, packed: str, nonce: str | None = None) -> I
         now = int(time.time())
         if any(type(t) is not int or not 0 <= t <= now for t in [factor, authenticated]):
             raise rejected()
-        # Existing APIs require MFA evidence at the administrator boundary.
-        if roles[0] == "admin" and (not factor or now - factor > 300):
+        # Existing APIs require MFA evidence at the administrator boundary; the
+        # canonical "administrator" entitlement is the same ceiling as "admin".
+        if roles[0] in {"admin", "administrator"} and (not factor or now - factor > 300):
             raise IdentityError("identity_mfa_required", "Complete MFA for administrator access", 403)
         return Identity(
             config.issuer,

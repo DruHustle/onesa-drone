@@ -1,3 +1,4 @@
+import AxeBuilder from "@axe-core/playwright";
 import { expect, test } from "@playwright/test";
 
 test("anonymous visitors can explore synthetic examples without an API", async ({ page }) => {
@@ -18,4 +19,24 @@ test("anonymous visitors can explore synthetic examples without an API", async (
   await page.getByRole("link", { name: "Open Fleet" }).click();
   await expect(page).toHaveURL(/\/console\?view=fleet$/);
   await expect(page.getByRole("heading", { name: "Sign in to your workspace" })).toBeVisible();
+});
+
+test("the public overview leads with sign-in and stays accessible on a phone", async ({ page }) => {
+  await page.route("**/api/**", route => route.abort());
+  await page.setViewportSize({ width: 390, height: 844 });
+  await page.goto("/explore");
+  const nav = page.getByRole("navigation", { name: "Onesa Drone account" });
+  await expect(nav.getByRole("link", { name: "Sign in" })).toHaveAttribute("href", "/console");
+  const signIn = await nav.getByRole("link", { name: "Sign in" }).boundingBox();
+  expect(signIn!.y + signIn!.height).toBeLessThan(844);
+  expect(signIn!.height).toBeGreaterThanOrEqual(44);
+  await expect(page.getByRole("link", { name: "Privacy" })).toHaveAttribute("href", "https://onesa.eu/en/privacy");
+  expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
+  for (const colorScheme of ["light", "dark"] as const) {
+    await page.emulateMedia({ colorScheme, reducedMotion: "reduce" });
+    expect(
+      (await new AxeBuilder({ page }).withTags(["wcag2a", "wcag2aa", "wcag21aa"]).analyze()).violations,
+    ).toEqual([]);
+    await page.screenshot({ path: test.info().outputPath(`overview-${colorScheme}-390.png`), fullPage: true });
+  }
 });

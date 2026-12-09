@@ -5,6 +5,8 @@ import type { User, Workspace } from "./types";
 const errors: Record<string, string> = {
   identity_cancelled:
     "Sign-in was cancelled. You can try again when you are ready.",
+  identity_access_denied:
+    "Onesa did not open Drone for this account. Verify your email address if you have just registered, then ask an administrator for Drone access.",
   identity_callback_invalid:
     "That sign-in link has expired. Start again to continue.",
   identity_rejected: "Your Onesa session has ended. Sign in again to continue.",
