@@ -265,6 +265,8 @@ class IdentityService:
         result = {}
         ranks = {"viewer": 0, "operator": 1, "admin": 2}
         ceiling = identity.product_roles.get("drone", "viewer")
+        if ceiling == "administrator":
+            ceiling = "admin"
         memberships = identity.memberships
         if self.config.audience:
             # Product access bounds the role; recorded local workspace membership is also mandatory.

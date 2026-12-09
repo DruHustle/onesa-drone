@@ -374,9 +374,12 @@ class RollbackContainerTests(unittest.TestCase):
         item.cidfile.write_text("f" * 64)
         with self.assertRaisesRegex(ValueError, "CID_CHANGED"):
             custody.cleanup_owned([item], self.operation)
-        item.cidfile.unlink()
-        item.cidfile.write_text(item.cid + "\n")
-        item.cidfile.chmod(0o600)
+        # Replace the file while the original still exists: deleting it first lets the
+        # filesystem hand the same inode number straight back (ext4 often does).
+        replacement = item.cidfile.with_suffix(".replacement")
+        replacement.write_text(item.cid + "\n")
+        replacement.chmod(0o600)
+        os.replace(replacement, item.cidfile)
         with self.assertRaisesRegex(ValueError, "CID_CHANGED"):
             custody.cleanup_owned([item], self.operation)
         self.assertFalse(self.daemon.removed)
