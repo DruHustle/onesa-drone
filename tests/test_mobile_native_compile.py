@@ -151,10 +151,19 @@ esac
         gradle = tools / "gradle"
         gradle.write_text("""#!/bin/bash
 printf '%s\n' "$ONESA_DRONE_KOTLIN_MARKER_RETRY" >> "$RUNNER_TEMP/attempts"
-if [[ "$ONESA_DRONE_KOTLIN_MARKER_RETRY" == 1 ]]; then exit "$RETRY_STATUS"; fi
+printf '%s\n' "$*" >> "$RUNNER_TEMP/arguments"
+if [[ "$ONESA_DRONE_KOTLIN_MARKER_RETRY" == 1 ]]; then
+  retries=$(grep -c '^1$' "$RUNNER_TEMP/attempts")
+  if [[ "$SCENARIO" == unresolved && "$retries" -lt "$RECOVER_AT" ]]; then
+    echo "/node_modules/@react-native/gradle-plugin/build.gradle.kts"
+    echo "could not resolve plugin artifact 'org.jetbrains.kotlin:kotlin-gradle-plugin:2.2.0'"
+    exit 9
+  fi
+  exit "$RETRY_STATUS"
+fi
 case "$SCENARIO" in
   success) exit 0 ;;
-  marker)
+  marker|unresolved)
     echo "/node_modules/@react-native/gradle-plugin/build.gradle.kts"
     echo "could not resolve plugin artifact 'org.jetbrains.kotlin.jvm:org.jetbrains.kotlin.jvm.gradle.plugin:2.2.0'"
     exit 8 ;;
@@ -163,21 +172,62 @@ esac
 """)
         for tool in (curl, shasum, gradle):
             tool.chmod(0o755)
-        for index, (scenario, retry_status, expected_status, attempts) in enumerate((
-            ("success", 0, 0, ["0"]), ("marker", 0, 0, ["0", "1"]),
-            ("marker", 9, 9, ["0", "1"]), ("other", 0, 7, ["0"]),
+        network = ("-Dorg.gradle.internal.network.retry.max.attempts=6",
+                   "-Dorg.gradle.internal.network.retry.initial.backOff=2000")
+        for index, (scenario, retry_status, recover_at, expected_status, attempts) in enumerate((
+            ("success", 0, 0, 0, ["0"]), ("marker", 0, 0, 0, ["0", "1"]),
+            ("marker", 9, 0, 9, ["0", "1"]), ("other", 0, 0, 7, ["0"]),
+            # The repositories recover during the bounded retries.
+            ("unresolved", 0, 2, 0, ["0", "1", "1"]),
+            # Persistent refusal: three paused retries, the last with a cause chain.
+            ("unresolved", 0, 99, 9, ["0", "1", "1", "1"]),
         )):
-            with self.subTest(scenario=scenario, retry_status=retry_status):
+            with self.subTest(scenario=scenario, retry_status=retry_status, recover_at=recover_at):
                 output = self.root / str(index)
                 output.mkdir()
                 result = subprocess.run(
                     ["bash", wrapper, gradle, "assembleDebug"],
                     env={**os.environ, "PATH": str(tools) + os.pathsep + os.environ["PATH"],
-                         "RUNNER_TEMP": str(output), "SCENARIO": scenario, "RETRY_STATUS": str(retry_status)},
+                         "RUNNER_TEMP": str(output), "SCENARIO": scenario, "RETRY_STATUS": str(retry_status),
+                         "RECOVER_AT": str(recover_at), "ONESA_DRONE_KOTLIN_RETRY_DELAYS": "0 0 0"},
                     capture_output=True, text=True, timeout=10,
                 )
                 self.assertEqual(result.returncode, expected_status, result.stdout + result.stderr)
                 self.assertEqual((output / "attempts").read_text().splitlines(), attempts)
+                calls = (output / "arguments").read_text().splitlines()
+                for call in calls:
+                    self.assertTrue(all(setting in call.split() for setting in network), call)
+                    self.assertTrue(call.endswith("assembleDebug"), call)
+                stacktraces = [call for call in calls if "--stacktrace" in call.split()]
+                self.assertEqual(stacktraces, calls[3:] if len(calls) == 4 else [])
+
+    def test_gradle_retry_delays_must_be_small_whole_seconds(self):
+        wrapper = native.ROOT / "scripts/mobile_release/android-gradle.sh"
+        tools = self.root / "tools"
+        tools.mkdir()
+        for name, body in (("curl", 'while [[ "$1" != --output ]]; do shift; done\ntouch "$2"'),
+                           ("shasum", "exit 0"),
+                           ("gradle", "echo /node_modules/@react-native/gradle-plugin/build.gradle.kts\n"
+                                      "echo \"could not resolve plugin artifact "
+                                      "'org.jetbrains.kotlin.jvm:org.jetbrains.kotlin.jvm.gradle.plugin:2.2.0'\"\n"
+                                      "exit 8")):
+            (tools / name).write_text("#!/bin/bash\n" + body + "\n")
+            (tools / name).chmod(0o755)
+        fingerprints = re.findall(r"\b[0-9a-f]{64}\b", wrapper.read_text())
+        (tools / "shasum").write_text("#!/bin/bash\n" + "\n".join(
+            f'[[ "$3" == *{suffix} ]] && {{ echo {digest}; exit 0; }}' for suffix, digest in zip(
+                ("convention.gradle.plugin-1.0.0.pom", "foojay-resolver-1.0.0.pom",
+                 ".module", ".jar"), fingerprints)) + "\n")
+        for delays in ("1;touch /tmp/x", "-1", "1000", "a", "1 2 3 4 5 6"):
+            with self.subTest(delays=delays):
+                result = subprocess.run(
+                    ["bash", wrapper, tools / "gradle", "assembleDebug"],
+                    env={**os.environ, "PATH": str(tools) + os.pathsep + os.environ["PATH"],
+                         "RUNNER_TEMP": str(self.root), "ONESA_DRONE_KOTLIN_RETRY_DELAYS": delays},
+                    capture_output=True, text=True, timeout=10,
+                )
+                self.assertEqual(result.returncode, 2, result.stdout + result.stderr)
+                self.assertIn("Invalid Kotlin plugin retry delay", result.stderr)
 
     def android(self, *, machine=183, extra=None, native_compression=zipfile.ZIP_STORED, hermes=False):
         apk = self.root / "app-debug.apk"
@@ -676,7 +726,7 @@ class NativeInputTests(unittest.TestCase):
         self.temp = tempfile.TemporaryDirectory()
         self.addCleanup(self.temp.cleanup)
         self.mobile = Path(self.temp.name)
-        dependencies = {"expo": native.EXPO_VERSION, "react-native": "0.88.1"}
+        dependencies = {"expo": native.EXPO_VERSION, "react-native": native.REACT_NATIVE_VERSION}
         self.package = {"dependencies": dependencies}
         self.lock = {"lockfileVersion": 3, "packages": {"": {"dependencies": dependencies}}}
         for name, version in dependencies.items():

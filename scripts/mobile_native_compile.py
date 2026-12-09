@@ -22,6 +22,7 @@ from scripts.ci_manifests import source_binding
 ROOT = Path(__file__).resolve().parents[1]
 MOBILE_PATH = Path("frontend/drone/mobile")
 EXPO_VERSION = "58.1.2"
+REACT_NATIVE_VERSION = "0.88.2"
 TEMPLATE_SHA256 = "8f6c64885a9392665c5079657fca3813286256f77d1f62dc2834394efab22aef"
 GRADLE_VERSION = "9.4.1"
 GRADLE_NETWORK_TIMEOUT_MS = 60000
@@ -85,7 +86,7 @@ def locked_inputs(mobile):
     dependencies = package["dependencies"]
     require(lock["lockfileVersion"] == 3 and lock["packages"][""]["dependencies"] == dependencies,
             "Mobile dependency lock differs")
-    require(dependencies.get("expo") == EXPO_VERSION and dependencies.get("react-native") == "0.88.1",
+    require(dependencies.get("expo") == EXPO_VERSION and dependencies.get("react-native") == REACT_NATIVE_VERSION,
             "Native toolchain requires an explicit reviewed SDK update")
     for name, version in dependencies.items():
         require(re.fullmatch(r"[0-9]+\.[0-9]+\.[0-9]+", version), "Exact mobile dependency version required")
