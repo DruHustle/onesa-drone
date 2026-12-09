@@ -58,20 +58,48 @@ gradle.beforeSettings { settings ->
 }
 GRADLE
 
+# Pauses (seconds) before each retry of the locked Kotlin plugin; one to five.
+read -r -a delays <<<"${ONESA_DRONE_KOTLIN_RETRY_DELAYS:-0 30 90}"
+if (( ${#delays[@]} < 1 || ${#delays[@]} > 5 )); then
+  printf 'Invalid Kotlin plugin retry delay: %s\n' "${ONESA_DRONE_KOTLIN_RETRY_DELAYS:-}" >&2; exit 2
+fi
+for delay in "${delays[@]}"; do
+  [[ $delay =~ ^[0-9]{1,3}$ ]] || { printf 'Invalid Kotlin plugin retry delay: %s\n' "$delay" >&2; exit 2; }
+done
+
 export ONESA_DRONE_FOOJAY_REPOSITORY="$repository"
 output="$work/gradle.log"
-if ONESA_DRONE_KOTLIN_MARKER_RETRY=0 bash "$gradle" --init-script "$work/foojay.gradle" "$@" 2>&1 | tee "$output"; then
+# Gradle retries timeouts and transient HTTP statuses itself; give cold runners
+# more attempts with a longer exponential pause than its defaults.
+network=(-Dorg.gradle.internal.network.retry.max.attempts=6
+  -Dorg.gradle.internal.network.retry.initial.backOff=2000)
+if ONESA_DRONE_KOTLIN_MARKER_RETRY=0 bash "$gradle" --init-script "$work/foojay.gradle" "${network[@]}" "$@" 2>&1 | tee "$output"; then
   exit 0
 else
   status=$?
 fi
 
-# Both resolver paths have failed on cold runners. Keep the normal marker path
-# first and retry once only for the locked included build's pre-compile error.
-if grep -Eq '/node_modules/@react-native/gradle-plugin/build\.gradle\.kts' "$output" &&
-   grep -Fq "could not resolve plugin artifact 'org.jetbrains.kotlin.jvm:org.jetbrains.kotlin.jvm.gradle.plugin:2.2.0'" "$output"; then
-  printf '%s\n' 'Retrying the locked React Native Kotlin plugin through its canonical implementation.'
-  ONESA_DRONE_KOTLIN_MARKER_RETRY=1 bash "$gradle" --init-script "$work/foojay.gradle" "$@"
-else
-  exit "$status"
-fi
+kotlin_plugin_unresolved() {
+  grep -Eq '/node_modules/@react-native/gradle-plugin/build\.gradle\.kts' "$output" &&
+    grep -Eq "could not resolve plugin artifact 'org\.jetbrains\.kotlin(\.jvm:org\.jetbrains\.kotlin\.jvm\.gradle\.plugin|:kotlin-gradle-plugin):2\.2\.0'" "$output"
+}
+
+# Both resolver paths have failed on cold runners while the plugin repositories
+# briefly refused requests. Keep the normal marker path first, then retry only the
+# locked included build's pre-compile resolution error through the canonical
+# implementation after bounded pauses. Every other failure keeps its own status.
+for index in "${!delays[@]}"; do
+  kotlin_plugin_unresolved || exit "$status"
+  extra=()
+  # The final attempt records the resolution cause chain for the next diagnosis.
+  if (( index == ${#delays[@]} - 1 )); then extra=(--stacktrace); fi
+  printf 'Retrying the locked React Native Kotlin plugin through its canonical implementation after %ss (%d/%d).\n' \
+    "${delays[index]}" "$((index + 1))" "${#delays[@]}"
+  sleep "${delays[index]}"
+  if ONESA_DRONE_KOTLIN_MARKER_RETRY=1 bash "$gradle" --init-script "$work/foojay.gradle" "${network[@]}" ${extra[@]+"${extra[@]}"} "$@" 2>&1 | tee "$output"; then
+    exit 0
+  else
+    status=$?
+  fi
+done
+exit "$status"
