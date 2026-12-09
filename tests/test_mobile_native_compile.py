@@ -676,7 +676,7 @@ class NativeInputTests(unittest.TestCase):
         self.temp = tempfile.TemporaryDirectory()
         self.addCleanup(self.temp.cleanup)
         self.mobile = Path(self.temp.name)
-        dependencies = {"expo": native.EXPO_VERSION, "react-native": "0.88.1"}
+        dependencies = {"expo": native.EXPO_VERSION, "react-native": native.REACT_NATIVE_VERSION}
         self.package = {"dependencies": dependencies}
         self.lock = {"lockfileVersion": 3, "packages": {"": {"dependencies": dependencies}}}
         for name, version in dependencies.items():
