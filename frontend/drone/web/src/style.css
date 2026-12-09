@@ -136,6 +136,13 @@ button {
 button:hover {
   background: var(--onesa-surface);
 }
+/* Reduced motion removes the fade entirely, so a colour-scheme change never
+   leaves a button briefly showing the other scheme's background under its text. */
+@media (prefers-reduced-motion: reduce) {
+  button {
+    transition: none;
+  }
+}
 button:disabled {
   opacity: 0.55;
   cursor: wait;
