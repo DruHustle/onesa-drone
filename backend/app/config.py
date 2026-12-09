@@ -1,4 +1,5 @@
 from dataclasses import dataclass, field
+import ipaddress
 import os
 from urllib.parse import urlsplit
 from sqlalchemy.engine import make_url
@@ -31,6 +32,11 @@ class Settings:
     identity_client_secret: str = field(default=os.getenv("ONESA_IDENTITY_CLIENT_SECRET", ""), repr=False)
     identity_callback: str = os.getenv("ONESA_IDENTITY_CALLBACK", "")
     identity_encryption_key: str = field(default=os.getenv("ONESA_IDENTITY_ENCRYPTION_KEY", ""), repr=False)
+    # Exact peer addresses of the local tunnel/ingress allowed to name the client
+    # through CF-Connecting-IP. Empty keeps rate limits keyed on the direct peer.
+    trusted_proxies: tuple[str, ...] = tuple(
+        item.strip() for item in os.getenv("DRONE_TRUSTED_PROXY_IPS", "").split(",") if item.strip()
+    )
 
     def validate(self):
         origin = urlsplit(self.origin)
@@ -53,6 +59,11 @@ class Settings:
             database = make_url(self.database_url)
             if database.drivername != "postgresql+psycopg" or database.query.get("sslmode") != "verify-full":
                 raise ValueError("Hosted PostgreSQL requires psycopg and sslmode=verify-full")
+        for proxy in self.trusted_proxies:
+            try:
+                ipaddress.ip_address(proxy)
+            except ValueError:
+                raise ValueError("DRONE_TRUSTED_PROXY_IPS must list exact IP addresses") from None
         if self.ai_provider not in {"disabled", "onesa-legacy", "onesa", "openai-compatible"}:
             raise ValueError("Unknown AI provider")
         if self.ai_url:
