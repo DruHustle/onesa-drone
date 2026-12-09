@@ -320,12 +320,18 @@ def test_trusted_proxy_setting_requires_exact_addresses():
             Settings(database_url="sqlite:///./unused.db", trusted_proxies=value).validate()
 
 
-def test_tunnel_clients_get_separate_request_budgets(tmp_path):
+def test_tunnel_clients_get_separate_request_budgets(tmp_path, monkeypatch):
+    from types import SimpleNamespace
+
     from fastapi.testclient import TestClient
 
+    from backend.app import security
     from backend.app.config import Settings
     from backend.app.main import create_app
 
+    # Hold the limiter inside one fixed minute: 300 requests on a slow runner can
+    # otherwise cross a window boundary and reset the budget mid-test.
+    monkeypatch.setattr(security, "time", SimpleNamespace(monotonic=lambda: 6000.0))
     app = create_app(
         Settings(database_url=f"sqlite:///{tmp_path}/proxy.db", worker=False, trusted_proxies=("172.30.0.1",))
     )
