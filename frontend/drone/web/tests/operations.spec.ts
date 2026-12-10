@@ -120,8 +120,9 @@ test("real delivery, telemetry, replay, assistant and tracking", async ({
   const track = await context.newPage();
   await track.goto(link);
   await expect(
-    track.getByText("Simulated delivery confirmed.", { exact: true }),
+    track.getByText("The simulated delivery is confirmed.", { exact: true }),
   ).toBeVisible();
+  await expect(track.locator(".tracking-state")).toHaveText("Delivered");
   await expect(track.locator("body")).not.toContainText(
     "Browser acceptance parcel",
   );
@@ -186,7 +187,9 @@ test("fleet maintenance, delivery cancellation and abort, incident resolution an
   // Cancellation cannot be undone, so it asks once; keeping the mission sends nothing.
   await expect(page.getByRole("group", { name: /Cancel “Cancelled review parcel”/ })).toBeVisible();
   await button("Keep mission").click();
-  await expect(page.locator(".mission-detail .badge")).toHaveText(/planned/);
+  // Rescheduling invalidated the plan, so the kept mission is back at requested.
+  await expect(page.locator(".mission-detail .badge")).toHaveText(/requested/);
+  await expect(page.getByRole("group", { name: /Cancel “Cancelled review parcel”/ })).toHaveCount(0);
   await button("Cancel mission").click();
   await button("Yes, cancel mission").click();
   await expect(page.locator(".mission-detail .badge")).toHaveText(/cancelled/);
