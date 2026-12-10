@@ -209,6 +209,107 @@ esac
                                     result.stdout, re.MULTILINE)
                 self.assertEqual(probes, [("000", "000", "000")] * (len(calls) - 1))
 
+    def test_maven_central_mirror_is_scoped_to_central_and_off_by_default(self):
+        wrapper = (native.ROOT / "scripts/mobile_release/android-gradle.sh").read_text()
+        init = wrapper.split("<<'GRADLE'\n", 1)[1].split("\nGRADLE", 1)[0]
+        guard = "if (System.getenv('ONESA_DRONE_MAVEN_CENTRAL_MIRROR') == '1') {"
+        self.assertEqual(init.count(guard), 1)
+        # The pinned Foojay repository is registered first, so it still answers first.
+        self.assertLess(init.index("name = 'OnesaDronePinnedFoojay'"), init.index(guard))
+        block = init.split(guard, 1)[1]
+        self.assertIn("new URI('https://maven-central.storage-download.googleapis.com/maven2/')", block)
+        self.assertIn("url.scheme == 'https' && url.host in ['repo.maven.apache.org', 'repo1.maven.org']", block)
+        self.assertIn("url.path.replaceAll('/+$', '') == '/maven2'", block)
+        self.assertIn("def plugins = settings.pluginManagement.repositories", block)
+        for container in ("settings.buildscript.repositories", "plugins",
+                          "settings.dependencyResolutionManagement.repositories",
+                          "project.buildscript.repositories", "project.repositories"):
+            self.assertIn(f"useMirror({container})", block)
+        # The Plugin Portal redirects what it does not host to Maven Central, so the
+        # mirror precedes it; the implicit portal stays only for settings without
+        # plugin repositories of their own.
+        self.assertRegex(block, r"plugins\.maven \{\s*name = 'OnesaDroneMavenCentralMirror'\s*url = mirror\s*\}\s*"
+                                r"def portal = plugins\.gradlePluginPortal\(\)\s*"
+                                r"plugins\.whenObjectAdded \{ repository ->\s*"
+                                r"if \(!repository\.is\(portal\)\) \{\s*plugins\.remove\(portal\)\s*\}\s*\}")
+        self.assertEqual(init.count("maven-central.storage-download.googleapis.com"), 1)
+
+    def test_maven_central_refusal_switches_to_the_mirror(self):
+        wrapper = native.ROOT / "scripts/mobile_release/android-gradle.sh"
+        tools = self.root / "tools"
+        tools.mkdir()
+        fingerprints = re.findall(r"\b[0-9a-f]{64}\b", wrapper.read_text())
+        (tools / "shasum").write_text("#!/bin/bash\n" + "\n".join(
+            f'[[ "$3" == *{suffix} ]] && {{ echo {digest}; exit 0; }}' for suffix, digest in zip(
+                ("convention.gradle.plugin-1.0.0.pom", "foojay-resolver-1.0.0.pom",
+                 ".module", ".jar"), fingerprints)) + "\n")
+        # Answers Maven Central with the status in central-status, everything else with 200.
+        (tools / "curl").write_text("""#!/bin/bash
+url=${@: -1}; out=; write=
+while (($#)); do
+  case "$1" in --output) out=$2; shift ;; --write-out) write=1; shift ;; esac
+  shift
+done
+[[ -n "$out" ]] && touch "$out"
+if [[ -n "$write" ]]; then
+  if [[ "$url" == https://repo.maven.apache.org/* ]]; then cat "$RUNNER_TEMP/central-status"; else printf 200; fi
+fi
+""")
+        (tools / "gradle").write_text("""#!/bin/bash
+printf '%s\n' "${ONESA_DRONE_MAVEN_CENTRAL_MIRROR:-unset}" >> "$RUNNER_TEMP/mirror"
+attempt=$(wc -l < "$RUNNER_TEMP/mirror")
+if [[ -n "$REFUSE_AFTER" && "$attempt" -ge "$REFUSE_AFTER" ]]; then printf 429 > "$RUNNER_TEMP/central-status"; fi
+if [[ "$ONESA_DRONE_MAVEN_CENTRAL_MIRROR" == 1 ]]; then exit 0; fi
+case "$FAILURE" in
+  plugin)
+    echo "/node_modules/@react-native/gradle-plugin/build.gradle.kts"
+    echo "could not resolve plugin artifact 'org.jetbrains.kotlin.jvm:org.jetbrains.kotlin.jvm.gradle.plugin:2.2.0'" ;;
+  central)
+    echo "> Could not GET 'https://repo.maven.apache.org/maven2/com/example/lib/1.0/lib-1.0.pom'. Received status code 429 from server: Too Many Requests" ;;
+  compile) echo "Compilation failed" ;;
+esac
+exit 8
+""")
+        for tool in ("shasum", "curl", "gradle"):
+            (tools / tool).chmod(0o755)
+        for index, (initial, refuse_after, failure, preset, status, mirror, notices) in enumerate((
+            # Central refuses before the first attempt: every attempt uses the mirror.
+            ("429", "", "plugin", "", 0, ["1"], 1),
+            ("503", "", "plugin", "", 0, ["1"], 1),
+            # Central answers, or gives no answer at all: keep Central.
+            ("200", "", "compile", "", 8, ["unset"], 0),
+            ("000", "", "compile", "", 8, ["unset"], 0),
+            # Central starts refusing during the first attempt: the retry uses the mirror.
+            ("200", "1", "plugin", "", 0, ["unset", "1"], 1),
+            # A Central refusal for any artifact is retried through the mirror.
+            ("200", "1", "central", "", 0, ["unset", "1"], 1),
+            # Gradle saw Central refuse even though a single probe still gets 200.
+            ("200", "", "central", "", 0, ["unset", "1"], 1),
+            # Central keeps answering 200, so retries stay on Central and fail.
+            ("200", "", "plugin", "", 8, ["unset", "unset", "unset"], 0),
+            # An operator preset uses the mirror without probing.
+            ("200", "", "compile", "1", 0, ["1"], 0),
+        )):
+            with self.subTest(initial=initial, refuse_after=refuse_after, failure=failure, preset=preset):
+                output = self.root / f"mirror-{index}"
+                output.mkdir()
+                (output / "central-status").write_text(initial)
+                env = {**os.environ, "PATH": str(tools) + os.pathsep + os.environ["PATH"],
+                       "RUNNER_TEMP": str(output), "FAILURE": failure, "REFUSE_AFTER": refuse_after,
+                       "ONESA_DRONE_KOTLIN_RETRY_DELAYS": "0 0"}
+                env.pop("ONESA_DRONE_MAVEN_CENTRAL_MIRROR", None)
+                if preset:
+                    env["ONESA_DRONE_MAVEN_CENTRAL_MIRROR"] = preset
+                result = subprocess.run(["bash", wrapper, tools / "gradle", "assembleDebug"], env=env,
+                                        capture_output=True, text=True, timeout=10)
+                self.assertEqual(result.returncode, status, result.stdout + result.stderr)
+                self.assertEqual((output / "mirror").read_text().splitlines(), mirror)
+                self.assertEqual(result.stdout.count("Maven Central refused this runner"), notices)
+                if notices:
+                    self.assertRegex(result.stdout, r"Maven Central refused this runner \((HTTP (429|503)|Gradle "
+                                                    r"received a refusal status)\); resolving Maven Central "
+                                                    r"coordinates from Google's Maven Central mirror\.")
+
     def test_gradle_retry_delays_must_be_small_whole_seconds(self):
         wrapper = native.ROOT / "scripts/mobile_release/android-gradle.sh"
         tools = self.root / "tools"

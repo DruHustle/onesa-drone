@@ -20,6 +20,22 @@ no package lifecycle script runs during frontend install. No external 3D asset i
 | Python / Alpine | Official Docker Library Python image, pinned manifest digest | Python PSF and distribution/package-specific licenses |
 | pytest / Ruff / pip-audit | PyPI tooling; pytest-dev, astral-sh, pypa | MIT / MIT / Apache-2.0 |
 
+Android builds resolve Gradle artifacts from the repositories the generated project
+and React Native/Expo builds declare: Maven Central, Google Maven, the Gradle Plugin
+Portal and JitPack, plus the checksum-pinned Foojay settings plugin. Maven Central has
+refused hosted runners outright (HTTP 429 on every request). Gradle then stops instead
+of trying another repository, and the Plugin Portal redirects every artifact it does
+not host to Maven Central as well. `scripts/mobile_release/android-gradle.sh`
+therefore probes Maven Central first. Only if it answers 403, 429 or 5xx (or an
+operator sets `ONESA_DRONE_MAVEN_CENTRAL_MIRROR=1`) does the build resolve Maven
+Central's coordinates from Google's public Maven Central mirror,
+`maven-central.storage-download.googleapis.com/maven2`: declared Maven Central
+repositories point there, and each settings file asks the mirror before the Plugin
+Portal. The pinned Foojay repository still answers first (the mirror does not carry
+it), Google Maven and JitPack are unchanged, and the build log says when the mirror
+was used. The mirror replicates Maven Central's files; a spot check of the Kotlin
+Gradle plugin 2.2.0 metadata was byte-identical.
+
 Review the actual installed metadata and bundled native libraries before distributing
 images commercially. This intake is not a legal approval or a new project license.
 Dependency audits establish only known advisories at their execution time. The initial

@@ -77,7 +77,9 @@ key, reset request, certificate or new store record is generated. The unsigned A
 must have no signer; the signed output must match the pinned upload certificate and
 pass strict signature and bundle validation. React Native ARM64 libraries must meet
 16 KB load alignment. CI-only Gradle limits are 4 GiB and two workers; normal project
-settings are unchanged.
+settings are unchanged. If Maven Central refuses the runner, the Gradle wrapper
+resolves Maven Central coordinates from Google's Maven Central mirror and says so in
+the build log (see `docs/dependency-provenance.md`).
 
 For Capacitor, both the AAB and exported IPA must contain the existing app ID,
 the pinned customer API origin, a nonempty bundled index and every JavaScript
