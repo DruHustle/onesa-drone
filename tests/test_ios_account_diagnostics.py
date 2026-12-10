@@ -42,6 +42,8 @@ ONESA_ACCOUNT_CHECKPOINT_AT member:cold:start-receipt-requested:41
 ONESA_ACCOUNT_CHECKPOINT_AT member:cold:fixture-read-retried:52
 ONESA_ACCOUNT_CHECKPOINT member:warm:portal-session-reused
 ONESA_ACCOUNT_CHECKPOINT_AT member:warm:portal-session-reused:140
+ONESA_ACCOUNT_CHECKPOINT admin:cold:ui-query-stalled
+ONESA_ACCOUNT_CHECKPOINT_AT admin:cold:ui-query-stalled:340
 ONESA_ACCOUNT_CHECKPOINT_AT member:cold:submitted:100000
 ONESA_ACCOUNT_CHECKPOINT_AT member:cold:submitted:-1
 ONESA_ACCOUNT_CHECKPOINT_AT member:cold:submitted:07
@@ -61,8 +63,10 @@ Test Case '-[OnesaDroneSimulatorUI.AccountTests testPortalSignInAndSystemCallbac
         self.assertEqual(result["checkpoint_seconds"], {
             "member:cold:start": 3, "member:cold:start-receipt-requested": 41,
             "member:cold:fixture-read-retried": 52, "member:warm:portal-session-reused": 140,
+            "admin:cold:ui-query-stalled": 340,
         })
-        self.assertEqual(result["checkpoints"], ["member:cold:start", "member:warm:portal-session-reused"])
+        self.assertEqual(result["checkpoints"], ["member:cold:start", "member:warm:portal-session-reused",
+                                                 "admin:cold:ui-query-stalled"])
         self.assertEqual(result["test_seconds"], 612)
         self.assertEqual(result["categories"], [
             "test-started", "test-failed", "execution-time-exceeded", "runner-restarted", "ui-query-timeout",

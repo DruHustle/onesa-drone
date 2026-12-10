@@ -56,6 +56,15 @@ test duration, and fixed XCTest categories for failures that carry no assertion
 (execution allowance, runner restart or interruption, crash, UI query,
 accessibility or idle timeouts, lost test manager, app not running).
 
+Even after the settle, a hosted runner has stalled single accessibility snapshots:
+XCTest reported "Timed out while evaluating UI query" about 70 seconds into a wait
+right after an app launch (the planner's first screen, and the administrator's cold
+account screen). In the account run the same wait then found the screen. Both UI
+tests therefore tolerate up to three such stalls per test. Each prints
+`ONESA_PLANNER_UI_QUERY_STALLED` or the `ui-query-stalled` checkpoint, and the
+interrupted wait gets back the time the stall took. Every wait must still observe
+its expected state, and every other XCTest issue fails the test as before.
+
 The Debug test build disables the compiler index store to keep disposable editor
 index records from exhausting runner storage. All source compilation and the
 complete selected XCTest remain required. The hosted Debug planner boots its

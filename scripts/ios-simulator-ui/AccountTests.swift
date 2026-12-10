@@ -106,6 +106,34 @@ final class AccountTests: XCTestCase {
     private var scenario = ""
     private var started = Date()
 
+    // XCTest reports "Timed out while evaluating UI query" when the simulator is
+    // too busy to answer one accessibility snapshot. On hosted runners that has
+    // happened while a freshly launched app rendered its first screen, and the
+    // same wait then found the screen. Tolerate up to three such stalls per test
+    // without using up the wait they interrupted. Every wait must still observe
+    // its expected state, and every other issue is recorded as before.
+    private let stallLock = NSLock()
+    private var stalls = 0
+    private var stalledQueries: Int {
+        stallLock.lock()
+        defer { stallLock.unlock() }
+        return stalls
+    }
+
+    override func record(_ issue: XCTIssue) {
+        if issue.compactDescription.contains("Timed out while evaluating UI query") {
+            stallLock.lock()
+            let tolerated = stalls < 3
+            if tolerated { stalls += 1 }
+            stallLock.unlock()
+            if tolerated {
+                checkpoint("ui-query-stalled")
+                return
+            }
+        }
+        super.record(issue)
+    }
+
     private enum BrowserOwner: String {
         case product, safari, authentication, springboard, none
     }
@@ -250,9 +278,13 @@ final class AccountTests: XCTestCase {
     }
 
     @MainActor private func waitFor(_ check: () -> Bool, seconds: TimeInterval = 45) -> Bool {
-        let deadline = Date().addingTimeInterval(seconds)
+        var deadline = Date().addingTimeInterval(seconds)
         repeat {
+            let stallsBefore = stalledQueries
+            let began = Date()
             if check() { return true }
+            // A tolerated UI query stall does not use up this wait.
+            if stalledQueries != stallsBefore { deadline.addTimeInterval(Date().timeIntervalSince(began)) }
             RunLoop.current.run(until: Date().addingTimeInterval(0.25))
         } while Date() < deadline
         return false
@@ -589,7 +621,7 @@ final class AccountTests: XCTestCase {
 
     @MainActor private func login(_ role: String, in web: XCUIElement, factor: String, remember: Bool = false) async throws {
         let email = field("Email address", in: web)
-        XCTAssertTrue(email.waitForExistence(timeout: 20), "Portal email field")
+        XCTAssertTrue(waitFor({ email.exists }, seconds: 20), "Portal email field")
         let address = role + "@example.test"
         try enter(address, into: "Email address", in: web)
         let password = field("Password", in: web)
@@ -710,7 +742,7 @@ final class AccountTests: XCTestCase {
         let signInButton = app.buttons["Sign in with Onesa"]
         app.launch()
         if warm {
-            XCTAssertTrue(app.staticTexts["Your Onesa session or workspace access has changed. Sign in again."].waitForExistence(timeout: 45), "Expired product session requires real sign-in")
+            XCTAssertTrue(waitFor({ app.staticTexts["Your Onesa session or workspace access has changed. Sign in again."].exists }, seconds: 45), "Expired product session requires real sign-in")
         } else {
             let account = app.buttons["Onesa account"]
             // A cold launch can already show the signed-out account screen.
@@ -791,7 +823,7 @@ final class AccountTests: XCTestCase {
             try await login(role, in: web, factor: factor, remember: true)
         }
         let identity = app.staticTexts.matching(NSPredicate(format: "label CONTAINS %@", address)).firstMatch
-        let returned = identity.waitForExistence(timeout: 45)
+        let returned = waitFor({ identity.exists }, seconds: 45)
         if !returned { browserFailureState() }
         _ = try XCTUnwrap(returned ? identity : nil, "OS callback returned the requested account")
         checkpoint("identity-returned")
@@ -840,10 +872,10 @@ final class AccountTests: XCTestCase {
         XCTAssertEqual(startsAfterRestore, previous + 1, "Keychain restore did not start another sign-in")
         checkpoint("keychain-restored")
         restoredAccount.tap()
-        XCTAssertTrue(app.staticTexts[assigned].waitForExistence(timeout: 15), "Revalidated account authority")
+        XCTAssertTrue(waitFor({ app.staticTexts[assigned].exists }, seconds: 15), "Revalidated account authority")
         if warm {
             app.buttons["Sign out of Onesa"].tap()
-            XCTAssertTrue(app.staticTexts["Signed out of Onesa."].waitForExistence(timeout: 30), "Confirmed central sign-out")
+            XCTAssertTrue(waitFor({ app.staticTexts["Signed out of Onesa."].exists }, seconds: 30), "Confirmed central sign-out")
             checkpoint("central-logout")
         } else {
             try await expireProductSession(role)
