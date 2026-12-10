@@ -133,11 +133,13 @@ arguments=(test-without-building -workspace ios/OnesaDrone.xcworkspace -scheme O
   -derivedDataPath .validation/ios-build -resultBundlePath "$results"
   "-only-testing:OnesaDroneSimulatorUI/$selected")
 echo test > "$work/phase"
+touch "$work/test-started"
 phase_started=$SECONDS
 if [[ "$mode" == auth ]]; then
   if ! RCT_NO_LAUNCH_PACKAGER=1 xcodebuild "${arguments[@]}" > "$work/private-xcode.log" 2>&1; then
     phase test
     python3 "$repo/scripts/ios_account_diagnostics.py" "$work/private-xcode.log"
+    python3 "$repo/scripts/ios_crash_diagnostics.py" "$HOME/Library/Logs/DiagnosticReports" "$work/test-started" || true
     # Only allowlisted test checkpoint names can be published. Never echo account forms, URLs or Xcode's artifact.
     python3 - "$work/private-xcode.log" <<'PYCODE'
 import sys
@@ -165,6 +167,7 @@ PYCODE
 else
   if ! RCT_NO_LAUNCH_PACKAGER=1 xcodebuild "${arguments[@]}"; then
     phase test
+    python3 "$repo/scripts/ios_crash_diagnostics.py" "$HOME/Library/Logs/DiagnosticReports" "$work/test-started" || true
     # Only this signed-out, synthetic planner test may export a failure image.
     if [[ -n "${IOS_UI_SCREENSHOTS:-}" ]]; then
       container=$(xcrun simctl get_app_container "$device" eu.onesa.drone.simulator-ui.xctrunner data 2>/dev/null || true)

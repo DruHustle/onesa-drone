@@ -10,9 +10,54 @@ from pathlib import Path
 PHASES = (
     r"(start|account-screen-ready|start-receipt-requested|sign-in-touch-requested|sign-in-tapped|"
     r"consent-tapped|consent-retried|consent-dismissed|portal-page-served|portal-session-reused|portal-page-not-served|browser-wait-failed|browser-ready|credentials-filled|mfa-visible|submitted|"
-    r"unexpected-credential-route|interaction-not-observed|fixture-read-retried|retry-visible-form-touch|retry-unobserved-start-touch|"
+    r"unexpected-credential-route|interaction-not-observed|fixture-read-retried|ui-query-stalled|retry-visible-form-touch|retry-unobserved-start-touch|"
     r"identity-returned|private-planner-open|keychain-restored|central-logout)"
 )
+
+
+# XCTest framework events, in log order. Only these fixed names, the last
+# fixed checkpoint before each event and XCTest's own whole-second activity
+# time are exported; never the line itself.
+EVENTS = (
+    ("account-source-issue", r"AccountTests\.swift:\d{1,4}(?::\d+)?: error:"),
+    ("unknown-location-issue", r"^<unknown>:0: error:"),
+    ("other-source-issue", r"^(?![^\r\n]*AccountTests\.swift)[^\r\n]*\.(?:swift|m|mm|h):\d+(?::\d+)?: error:"),
+    ("snapshot-failed", r"(?i)failed to get matching snapshot"),
+    ("ui-query-timeout", r"(?i)timed out while evaluating ui query"),
+    ("runner-restarted", r"(?i)restarting after unexpected exit, crash, or test timeout"),
+    ("runner-error", r"(?i)\bencountered an error\b"),
+    ("test-crashed", r"(?i)\bcrashed with signal\b|\btest crashed\b"),
+    ("signal-kill", r"(?i)\bsignal kill\b|\bSIGKILL\b"),
+    ("signal-abort", r"(?i)\bsignal abrt\b|\bSIGABRT\b"),
+    ("signal-trap", r"(?i)\bsignal trap\b|\bSIGTRAP\b"),
+    ("signal-segv", r"(?i)\bsignal segv\b|\bSIGSEGV\b"),
+    ("lost-connection", r"(?i)lost connection to"),
+    ("app-not-running", r"(?i)\bis not running\b"),
+    ("tear-down", r"^\s*t =\s+\d{1,5}(?:\.\d+)?s Tear Down\b"),
+    ("test-failed", r"Test Case .*testPortalSignInAndSystemCallback.* failed"),
+)
+
+
+def timeline(text):
+    events, after, at = [], None, None
+    for line in text.splitlines():
+        moment = re.match(r"^\s*t =\s+(\d{1,5})(?:\.\d+)?s ", line)
+        if moment:
+            at = int(moment.group(1))
+        reached = re.match(r"^ONESA_ACCOUNT_CHECKPOINT (member|admin):(cold|warm):" + PHASES + r"\r?$", line)
+        if reached:
+            after = ":".join(reached.groups())
+            continue
+        issue = re.match(r"^ONESA_ACCOUNT_ISSUE (member|admin):(cold|warm):"
+                         r"(ui-query-timeout|snapshot-failed|assertion|thrown|exception|system|runtime|automation|other):"
+                         r"(tolerated|recorded)\r?$", line)
+        names = ["issue-" + ":".join(issue.groups()[2:])] if issue else [
+            name for name, pattern in EVENTS if re.search(pattern, line)]
+        if names:
+            event = {"event": "+".join(names), "after": after, "at": at}
+            if not events or events[-1] != event:
+                events.append(event)
+    return events[-16:]
 
 
 def summarize(text):
@@ -151,6 +196,9 @@ def summarize(text):
         observations = observations[-64:]
     if observations:
         result["browser_observations"] = observations
+    events = timeline(text)
+    if events:
+        result["xctest_timeline"] = events
     return result
 
 

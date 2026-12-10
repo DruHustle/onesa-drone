@@ -30,6 +30,7 @@ ONESA_ACCOUNT_CHECKPOINT admin:warm:https://private.invalid
             "checkpoints": ["member:cold:start", "member:cold:account-screen-ready", "member:cold:consent-tapped", "member:cold:consent-retried", "member:cold:consent-dismissed", "member:cold:credentials-filled", "member:cold:private-planner-open"],
             "categories": ["test-started", "assertion-failed"],
             "account_test_source_lines": [53],
+            "xctest_timeline": [{"event": "account-source-issue", "after": "member:cold:private-planner-open", "at": None}],
         })
 
     def test_checkpoint_times_and_unasserted_failures_are_bounded(self):
@@ -42,6 +43,8 @@ ONESA_ACCOUNT_CHECKPOINT_AT member:cold:start-receipt-requested:41
 ONESA_ACCOUNT_CHECKPOINT_AT member:cold:fixture-read-retried:52
 ONESA_ACCOUNT_CHECKPOINT member:warm:portal-session-reused
 ONESA_ACCOUNT_CHECKPOINT_AT member:warm:portal-session-reused:140
+ONESA_ACCOUNT_CHECKPOINT admin:cold:ui-query-stalled
+ONESA_ACCOUNT_CHECKPOINT_AT admin:cold:ui-query-stalled:340
 ONESA_ACCOUNT_CHECKPOINT_AT member:cold:submitted:100000
 ONESA_ACCOUNT_CHECKPOINT_AT member:cold:submitted:-1
 ONESA_ACCOUNT_CHECKPOINT_AT member:cold:submitted:07
@@ -61,8 +64,10 @@ Test Case '-[OnesaDroneSimulatorUI.AccountTests testPortalSignInAndSystemCallbac
         self.assertEqual(result["checkpoint_seconds"], {
             "member:cold:start": 3, "member:cold:start-receipt-requested": 41,
             "member:cold:fixture-read-retried": 52, "member:warm:portal-session-reused": 140,
+            "admin:cold:ui-query-stalled": 340,
         })
-        self.assertEqual(result["checkpoints"], ["member:cold:start", "member:warm:portal-session-reused"])
+        self.assertEqual(result["checkpoints"], ["member:cold:start", "member:warm:portal-session-reused",
+                                                 "admin:cold:ui-query-stalled"])
         self.assertEqual(result["test_seconds"], 612)
         self.assertEqual(result["categories"], [
             "test-started", "test-failed", "execution-time-exceeded", "runner-restarted", "ui-query-timeout",
@@ -72,6 +77,43 @@ Test Case '-[OnesaDroneSimulatorUI.AccountTests testPortalSignInAndSystemCallbac
         self.assertEqual(result["fixture_trust_observations"], ["member:cold:evaluating"])
         self.assertNotIn("private", json.dumps(result))
         self.assertNotIn("@", json.dumps(result))
+
+    def test_xctest_timeline_keeps_only_fixed_events_in_order(self):
+        result = summarize("""
+Test Case '-[OnesaDroneSimulatorUI.AccountTests testPortalSignInAndSystemCallback]' started.
+    t =   306.10s Open eu.onesa.drone
+ONESA_ACCOUNT_CHECKPOINT admin:cold:start
+    t =   320.50s     Checking existence of `"private@example.test" StaticText`
+/Users/runner/private/AccountTests.swift:752: error: -[OnesaDroneSimulatorUI.AccountTests testPortalSignInAndSystemCallback] : Failed to get matching snapshot: Timed out while evaluating UI query for private@example.test
+ONESA_ACCOUNT_ISSUE admin:cold:ui-query-timeout:tolerated
+ONESA_ACCOUNT_ISSUE admin:cold:ui-query-timeout:tolerated
+ONESA_ACCOUNT_ISSUE admin:cold:https://private.invalid:tolerated
+ONESA_ACCOUNT_ISSUE admin:cold:other:recorded private
+ONESA_ACCOUNT_CHECKPOINT admin:cold:account-screen-ready
+ONESA_ACCOUNT_CHECKPOINT admin:cold:https://private.invalid
+<unknown>:0: error: -[OnesaDroneSimulatorUI.AccountTests testPortalSignInAndSystemCallback] : private text
+/Users/runner/private/XCUIElement.swift:12: error: private
+OnesaDroneSimulatorUI-Runner (4242) encountered an error (private@example.test)
+Restarting after unexpected exit, crash, or test timeout in AccountTests.testPortalSignInAndSystemCallback(); private
+    t =   392.10s Tear Down
+    t = 100000.00s Tear Down
+Test Case '-[OnesaDroneSimulatorUI.AccountTests testPortalSignInAndSystemCallback]' failed (392.345 seconds).
+""")
+        self.assertEqual(result["xctest_timeline"], [
+            {"event": "account-source-issue+snapshot-failed+ui-query-timeout", "after": "admin:cold:start", "at": 320},
+            {"event": "issue-ui-query-timeout:tolerated", "after": "admin:cold:start", "at": 320},
+            {"event": "unknown-location-issue", "after": "admin:cold:account-screen-ready", "at": 320},
+            {"event": "other-source-issue", "after": "admin:cold:account-screen-ready", "at": 320},
+            {"event": "runner-error", "after": "admin:cold:account-screen-ready", "at": 320},
+            {"event": "runner-restarted", "after": "admin:cold:account-screen-ready", "at": 320},
+            {"event": "tear-down", "after": "admin:cold:account-screen-ready", "at": 392},
+            {"event": "test-failed", "after": "admin:cold:account-screen-ready", "at": 392},
+        ])
+        self.assertNotIn("private", json.dumps(result))
+        self.assertNotIn("@", json.dumps(result))
+        many = "\n".join(f"    t = {n}.0s Tear Down\nTest Case 'AccountTests testPortalSignInAndSystemCallback' failed"
+                          for n in range(40))
+        self.assertEqual(len(summarize(many)["xctest_timeline"]), 16)
 
     def test_build_failure_is_distinct_from_account_assertion(self):
         result = summarize("/private/source.swift:10:3: error: secret\n** TEST BUILD FAILED **")
