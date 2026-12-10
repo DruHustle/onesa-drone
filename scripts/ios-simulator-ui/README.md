@@ -54,14 +54,25 @@ Portal's iOS browser origin uses `localhost`. The local fixture serves it on
 both `127.0.0.1` and `::1`, and the host verifies the IPv6 listener with the
 generated CA and `localhost` hostname before the simulator starts.
 
-On hosted macOS runners the first identity request of a run has failed to
-redirect while every later one succeeded, leaving the installed browser on an
-error page. Before the simulator starts, the host therefore requests Portal's
+On hosted macOS runners the first identity request of a run has been slow or
+failed to redirect while every later one succeeded. Before the simulator
+starts, the host therefore requests Portal's
 public key set through the same TLS proxy, Portal API route, rate-limit write
 and OIDC provider. It retries at most twice and fails early with a fixed
 message if Portal cannot answer. Only per-attempt status codes and whole
 seconds are printed. This touches no authorize, interaction, credential or
 native start counter, so every installed-app assertion is unchanged.
+
+The same runners have also left the first cold sign-in's system browser on a
+blank sheet after Portal redirected it: the sign-in page was never requested,
+and the test's accessibility queries of the loading WebKit sheet took tens of
+seconds each. A cold sign-in therefore reads a key-protected fixture receipt
+counting Portal sign-in forms whose interaction data loaded with status 200.
+After the OS consent clears, the test polls only that receipt over HTTP, for up
+to 120 seconds, and inspects the browser's accessibility tree once the count
+rises. It records `portal-page-served` or `portal-page-not-served`. The receipt
+holds one bounded count, refuses requests without the fixture key, and starts
+at zero before the simulator boots. Warm sign-ins are unchanged.
 
 The Portal browser receipt splits authorize answers that are not redirects into
 2xx, 4xx, 5xx and other status classes, and keeps the slowest authorize answer in

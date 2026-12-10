@@ -261,7 +261,8 @@ final class AccountTests: XCTestCase {
         return true
     }
 
-    @MainActor private func awaitBrowser(_ ready: @escaping () -> Bool) -> Bool {
+    @MainActor private func awaitBrowser(pageServed: (() async throws -> Bool)? = nil,
+                                         _ ready: @escaping () -> Bool) async throws -> Bool {
         navigation(0)
         var consentVisible = false
         let presented = {
@@ -290,6 +291,15 @@ final class AccountTests: XCTestCase {
         guard waitFor({ self.browserConsentAlert() == nil }, seconds: 10) else { return false }
         checkpoint("consent-dismissed")
         navigation(2)
+        if let pageServed {
+            // Leave the system browser alone until the fixture has served
+            // Portal's sign-in form data, then inspect the rendered form.
+            guard try await pageServed() else {
+                checkpoint("portal-page-not-served")
+                return false
+            }
+            checkpoint("portal-page-served")
+        }
         return waitFor(ready)
     }
 
@@ -455,6 +465,32 @@ final class AccountTests: XCTestCase {
             observed = try await receivedStartAttempts()
         }
         return observed
+    }
+
+    @MainActor private func receivedPortalPages() async throws -> Int {
+        var request = URLRequest(url: try XCTUnwrap(URL(string: "https://127.0.0.1:54844/__onesa_fixture/page-receipt")))
+        request.timeoutInterval = 5
+        request.cachePolicy = .reloadIgnoringLocalCacheData
+        request.setValue(try XCTUnwrap(ProcessInfo.processInfo.environment["ONESA_FIXTURE_CONTROL"]),
+                         forHTTPHeaderField: "x-onesa-fixture-control")
+        let (data, response) = try await fixtureData(for: request)
+        let status = try XCTUnwrap(response as? HTTPURLResponse).statusCode
+        _ = try XCTUnwrap(status == 200 ? true : nil, "Portal page receipt is available")
+        let counts = try JSONDecoder().decode([String: Int].self, from: data)
+        return try XCTUnwrap(counts["interactions"], "Fixture returned its served sign-in form count")
+    }
+
+    // Wait on the fixture's count of loaded Portal sign-in forms. This polls
+    // the host over HTTP only: on slow hosted runners, querying the loading
+    // system browser's accessibility tree has stalled it before Portal's page.
+    @MainActor private func awaitPortalPage(after previous: Int, seconds: TimeInterval) async throws -> Bool {
+        let deadline = Date().addingTimeInterval(seconds)
+        var observed = try await receivedPortalPages()
+        while observed == previous && Date() < deadline {
+            try await Task.sleep(nanoseconds: 750_000_000)
+            observed = try await receivedPortalPages()
+        }
+        return observed > previous
     }
 
     @MainActor private func receivedCredentialPosts(_ role: String) async throws -> Int {
@@ -623,6 +659,8 @@ final class AccountTests: XCTestCase {
         checkpoint("start-receipt-requested")
         let before = try await receivedStartAttempts()
         _ = try XCTUnwrap(before == previous ? true : nil, "No unexpected native sign-in attempt")
+        // A cold sign-in loads Portal's form. Count it before the browser opens.
+        let pagesBefore = try await warm ? 0 : receivedPortalPages()
         // This button is already hittable and uniquely identified by its label.
         // Use the element tap instead of acquiring a separate normalized-coordinate
         // hit point, where the hosted driver stopped during the cold admin flow.
@@ -649,7 +687,7 @@ final class AccountTests: XCTestCase {
         if warm {
             let reuse = "Continue as " + address
             let returned = app.buttons["Open my field planner"]
-            let reused = awaitBrowser {
+            let reused = try await awaitBrowser {
                 if returned.exists { return true }
                 if let web = self.inSheet(reuse, browserOnly: true) { web.buttons[reuse].tap() }
                 return returned.exists
@@ -657,7 +695,9 @@ final class AccountTests: XCTestCase {
             if !reused { browserFailureState() }
             XCTAssertTrue(reused, "Reused active Portal session without entering credentials")
         } else {
-            let browserReady = awaitBrowser { self.inSheet("Email address", browserOnly: true, readyForInput: true) != nil }
+            let browserReady = try await awaitBrowser(pageServed: {
+                try await self.awaitPortalPage(after: pagesBefore, seconds: 120)
+            }) { self.inSheet("Email address", browserOnly: true, readyForInput: true) != nil }
             if !browserReady { browserFailureState() }
             XCTAssertTrue(browserReady, "Portal login in system browser")
             let web = try XCTUnwrap(inSheet("Email address", browserOnly: true, readyForInput: true))

@@ -1,7 +1,7 @@
 import json
 import unittest
 
-from scripts.acceptance.portal_warmup import warm_portal_identity
+from scripts.acceptance.portal_warmup import page_receipt_count, warm_portal_identity
 
 PUBLIC_KEYS = json.dumps({"keys": [{"kty": "RSA", "kid": "synthetic", "n": "AQAB", "e": "AQAB"}]}).encode()
 
@@ -62,6 +62,29 @@ class PortalWarmupTests(unittest.TestCase):
             self.assertEqual(set(attempt), {"status", "seconds"})
             self.assertTrue(attempt["status"] == "error" or 100 <= attempt["status"] <= 599)
             self.assertTrue(0 <= attempt["seconds"] <= 999)
+
+
+class PageReceiptTests(unittest.TestCase):
+    def test_exact_bounded_count_is_accepted(self):
+        self.assertEqual(page_receipt_count(200, b'{"interactions": 0}'), 0)
+        self.assertEqual(page_receipt_count(200, b'{"interactions": 999}'), 999)
+
+    def test_refused_malformed_or_widened_receipts_are_rejected(self):
+        for status, body in [
+            (404, b'{"interactions": 0}'),
+            (200, b""),
+            (200, b"not json"),
+            (200, b"[0]"),
+            (200, b'{"interactions": -1}'),
+            (200, b'{"interactions": 1000}'),
+            (200, b'{"interactions": 1.0}'),
+            (200, b'{"interactions": true}'),
+            (200, b'{"interactions": "1"}'),
+            (200, b'{"interactions": 1, "uid": "private"}'),
+            (200, b"{}"),
+        ]:
+            with self.subTest(status=status, body=body):
+                self.assertIsNone(page_receipt_count(status, body))
 
 
 if __name__ == "__main__":

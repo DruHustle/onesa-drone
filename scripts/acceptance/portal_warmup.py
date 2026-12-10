@@ -1,11 +1,11 @@
 """Warm the disposable Portal identity route before an installed app signs in.
 
-On hosted macOS runners the first identity request of a run has failed to
-redirect while every later one succeeded. The installed test then waits on an
-error page. One bounded host-side request through the same TLS proxy, Portal
-API route, rate-limit database write and OIDC provider takes that first-request
-cost before the app starts, and fails early with a clear reason if Portal
-cannot answer at all. Only status codes and whole seconds are reported.
+On hosted macOS runners the first identity request of a run has been slow or
+failed to redirect while every later one succeeded. One bounded host-side
+request through the same TLS proxy, Portal API route, rate-limit database write
+and OIDC provider takes that first-request cost before the app starts, and fails
+early with a clear reason if Portal cannot answer at all. Only status codes and
+whole seconds are reported.
 """
 
 import json
@@ -45,3 +45,21 @@ def _public_key_set(body):
     # A public JWKS never carries the private RSA exponent.
     return (isinstance(keys, list) and bool(keys)
             and all(isinstance(key, dict) and "d" not in key for key in keys))
+
+
+def page_receipt_count(status, body):
+    """Return the fixture's served sign-in form count, or ``None`` if the receipt is invalid.
+
+    The installed iOS test polls this receipt instead of WebKit's accessibility
+    tree while the system browser loads Portal. Accept only the exact bounded shape.
+    """
+    if status != 200:
+        return None
+    try:
+        value = json.loads(body)
+    except (TypeError, ValueError):
+        return None
+    if not isinstance(value, dict) or set(value) != {"interactions"}:
+        return None
+    count = value["interactions"]
+    return count if type(count) is int and 0 <= count <= 999 else None

@@ -12,7 +12,7 @@ def summarize(text):
     for role, state, phase in re.findall(
         r"ONESA_ACCOUNT_CHECKPOINT (member|admin):(cold|warm):"
         r"(start|account-screen-ready|start-receipt-requested|sign-in-touch-requested|sign-in-tapped|"
-        r"consent-tapped|consent-retried|consent-dismissed|browser-wait-failed|browser-ready|credentials-filled|mfa-visible|submitted|"
+        r"consent-tapped|consent-retried|consent-dismissed|portal-page-served|portal-page-not-served|browser-wait-failed|browser-ready|credentials-filled|mfa-visible|submitted|"
         r"unexpected-credential-route|interaction-not-observed|retry-visible-form-touch|retry-unobserved-start-touch|"
         r"identity-returned|private-planner-open|keychain-restored|central-logout)(?![\w-])", text
     ):
