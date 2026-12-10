@@ -245,21 +245,79 @@ input[type="range"] {
 }
 .wordmark {
   text-decoration: none;
-  font-size: 26px;
-  font-weight: 800;
-  letter-spacing: 3px;
+  font-size: 28px;
   color: var(--onesa-text);
   line-height: 1.2;
-  display: flex;
+  display: inline-flex;
   align-items: center;
-  gap: 12px;
+  max-width: 100%;
 }
-.wordmark small {
-  font-size: 12px;
-  letter-spacing: 2px;
-  border-left: 1px solid var(--onesa-border);
-  padding-left: 12px;
-  max-width: 70px;
+/* Onesa product lockup (owner standard 2026-12-11): mark + onesa + small product
+   name on one baseline. Sizes are relative to the wordmark's font size. */
+.brand-lockup {
+  --brand-ink: var(--onesa-text);
+  --brand-product: #2a786e;
+  --brand-tile: #146e63;
+  --brand-orbit: #ffffff;
+  display: inline-flex;
+  align-items: center;
+  gap: 0.28em;
+  color: var(--brand-ink);
+  line-height: 1;
+  white-space: nowrap;
+  min-width: 0;
+}
+.brand-mark {
+  width: 0.72em;
+  height: 0.72em;
+  flex: none;
+}
+.brand-mark-tile {
+  fill: var(--brand-tile);
+}
+.brand-mark-orbit {
+  fill: none;
+  stroke: var(--brand-orbit);
+}
+.brand-text {
+  display: inline-flex;
+  align-items: baseline;
+  gap: 0.24em;
+  min-width: 0;
+}
+.brand-word {
+  font-weight: 800;
+  letter-spacing: -0.03em;
+}
+.brand-product {
+  font-size: max(12px, 0.43em);
+  font-weight: 400;
+  letter-spacing: 0;
+  color: var(--brand-product);
+}
+.drone-overview-hero .brand-lockup,
+.login-visual .brand-lockup {
+  --brand-ink: #edf5f2;
+  --brand-product: #a8e6d6;
+}
+@media (prefers-color-scheme: dark) {
+  .brand-lockup {
+    --brand-product: #a8e6d6;
+  }
+}
+@media (forced-colors: active) {
+  .brand-lockup,
+  .brand-product {
+    color: CanvasText;
+  }
+  .brand-mark-tile {
+    fill: Canvas;
+    stroke: CanvasText;
+    stroke-width: 4px;
+  }
+  .brand-mark-orbit {
+    stroke: CanvasText;
+  }
 }
 .skip-link {
   position: fixed;
@@ -1122,10 +1180,10 @@ dialog > .actions {
   height: 100dvh;
   display: grid;
   place-content: center;
+  justify-items: start;
   font-size: 30px;
-  letter-spacing: 4px;
 }
-.initial span {
+.initial > span:not(.brand-lockup) {
   font-size: 12px;
   letter-spacing: 0;
   color: var(--onesa-muted);
@@ -1159,10 +1217,6 @@ dialog > .actions {
 .drone-overview-hero .wordmark {
   color: #edf5f2;
   margin-block-end: clamp(1.5rem, 6vw, 3.5rem);
-}
-.drone-overview-hero .wordmark small {
-  color: #b7d0ce;
-  border-color: #8db3b1;
 }
 .drone-overview-hero .eyebrow {
   color: #8db3b1;
@@ -1270,9 +1324,6 @@ dialog > .actions {
 .login-visual .wordmark {
   color: #edf5f2;
   margin-bottom: 100px;
-}
-.login-visual .wordmark small {
-  color: #b7d0ce;
 }
 .login-visual .eyebrow {
   color: #8db3b1;

@@ -41,6 +41,7 @@ import {
   trackingStatus,
 } from "./consoleText";
 import SiteFooter from "./SiteFooter";
+import BrandLockup from "./BrandLockup";
 import type {
   Aircraft,
   Mission,
@@ -612,7 +613,8 @@ function App() {
   if (boot)
     return (
       <div className="initial">
-        ONESA <span>Opening mission operations…</span>
+        <BrandLockup />
+        <span>Opening mission operations…</span>
       </div>
     );
   if (!user)
@@ -620,7 +622,7 @@ function App() {
       <div className={sharedAccount ? "login login-shared" : "login"}>
         <div className="login-visual">
           <span className="wordmark">
-            ONESA <small>DRONE</small>
+            <BrandLockup />
           </span>
           <p className="eyebrow">AERIAL LOGISTICS · SIMULATION ONLY</p>
           <h1>
@@ -898,7 +900,7 @@ function App() {
           className="wordmark"
           onClick={() => navigate("Dashboard")}
         >
-          ONESA <small>DRONE</small>
+          <BrandLockup />
         </a>
         {compactNavigation && (
           <button
@@ -3133,7 +3135,7 @@ function Tracking({ token }: { token: string }) {
   return (
     <main className="tracking">
       <span className="wordmark">
-        ONESA <small>DRONE</small>
+        <BrandLockup />
       </span>
       <p className="eyebrow">PRIVATE DELIVERY TRACKING / SIMULATION</p>
       {error === "expired" ? (

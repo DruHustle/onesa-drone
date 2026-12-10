@@ -2,6 +2,7 @@ import { useEffect, useState } from "react";
 import { api } from "./api";
 import type { User, Workspace } from "./types";
 import SiteFooter from "./SiteFooter";
+import BrandLockup from "./BrandLockup";
 
 export type NoticeTone = "info" | "success" | "error";
 
@@ -110,7 +111,7 @@ export function WorkspaceChooser({
   return (
     <main className="identity-workspace" aria-labelledby="workspace-title">
       <a className="wordmark" href="/">
-        ONESA <small>DRONE</small>
+        <BrandLockup />
       </a>
       <p className="eyebrow">YOUR ONESA ACCOUNT</p>
       <h1 id="workspace-title">Choose your workspace</h1>

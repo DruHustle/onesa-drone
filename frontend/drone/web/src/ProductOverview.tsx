@@ -1,5 +1,6 @@
 import MobileDownloads from "./MobileDownloads";
 import SiteFooter from "./SiteFooter";
+import BrandLockup from "./BrandLockup";
 import { featureViews } from "./productEntry";
 
 const features = [
@@ -42,7 +43,7 @@ export default function ProductOverview() {
     <main className="drone-overview">
       <header className="drone-overview-hero">
         <span className="wordmark">
-          ONESA <small>DRONE</small>
+          <BrandLockup />
         </span>
         <p className="eyebrow">AERIAL LOGISTICS · SIMULATION ONLY</p>
         <h1>Onesa Drone</h1>
