@@ -410,37 +410,49 @@ final class AccountTests: XCTestCase {
             ProcessInfo.processInfo.environment["ONESA_FIXTURE_CA_DER"].flatMap { Data(base64Encoded: $0) },
             "Disposable fixture CA is available to XCTest"
         )
-        let configuration = URLSessionConfiguration.ephemeral
-        configuration.timeoutIntervalForRequest = request.timeoutInterval
-        configuration.timeoutIntervalForResource = request.timeoutInterval + 3
-        // Specify disabled proxy settings for the private loopback connection.
-        configuration.connectionProxyDictionary = [
-            "HTTPEnable": 0, "HTTPSEnable": 0, "SOCKSEnable": 0,
-            "ProxyAutoConfigEnable": 0, "ProxyAutoDiscoveryEnable": 0,
-        ]
-        let session = URLSession(
-            configuration: configuration,
-            delegate: FixtureSessionDelegate(caDER: anchor, scenario: scenario), delegateQueue: nil
-        )
-        defer { session.invalidateAndCancel() }
-        do {
-            return try await session.data(for: request)
-        } catch {
+        // Receipt reads are idempotent GETs. A hosted simulator has failed one
+        // loopback read among hundreds with a transient CFNetwork error, so
+        // retry a timeout, connection or unclassified transport failure twice
+        // with a fresh session. Never repeat the expiry POST, a cancellation or
+        // a TLS refusal.
+        let attempts = request.httpMethod == "GET" ? 3 : 1
+        var attempt = 1
+        while true {
+            let configuration = URLSessionConfiguration.ephemeral
+            configuration.timeoutIntervalForRequest = request.timeoutInterval
+            configuration.timeoutIntervalForResource = request.timeoutInterval + 3
+            // Specify disabled proxy settings for the private loopback connection.
+            configuration.connectionProxyDictionary = [
+                "HTTPEnable": 0, "HTTPSEnable": 0, "SOCKSEnable": 0,
+                "ProxyAutoConfigEnable": 0, "ProxyAutoDiscoveryEnable": 0,
+            ]
+            let session = URLSession(
+                configuration: configuration,
+                delegate: FixtureSessionDelegate(caDER: anchor, scenario: scenario), delegateQueue: nil
+            )
+            defer { session.invalidateAndCancel() }
             let category: String
-            switch (error as? URLError)?.code {
-            case .timedOut: category = "timeout"
-            case .cannotConnectToHost, .networkConnectionLost, .notConnectedToInternet: category = "connection"
-            case .secureConnectionFailed, .serverCertificateHasBadDate, .serverCertificateUntrusted,
-                 .serverCertificateHasUnknownRoot, .serverCertificateNotYetValid: category = "tls"
-            case .cancelled, .userCancelledAuthentication: category = "cancelled"
-            default: category = error is CancellationError ? "cancelled" : "other"
+            do {
+                return try await session.data(for: request)
+            } catch {
+                switch (error as? URLError)?.code {
+                case .timedOut: category = "timeout"
+                case .cannotConnectToHost, .networkConnectionLost, .notConnectedToInternet: category = "connection"
+                case .secureConnectionFailed, .serverCertificateHasBadDate, .serverCertificateUntrusted,
+                     .serverCertificateHasUnknownRoot, .serverCertificateNotYetValid: category = "tls"
+                case .cancelled, .userCancelledAuthentication: category = "cancelled"
+                default: category = error is CancellationError ? "cancelled" : "other"
+                }
+                print("ONESA_ACCOUNT_FIXTURE_TRANSPORT \(scenario):\(category)")
+                print("ONESA_ACCOUNT_FIXTURE_ERROR \(scenario):primary:\(fixtureErrorCode(error))")
+                if let cause = (error as NSError).userInfo[NSUnderlyingErrorKey] as? NSError {
+                    print("ONESA_ACCOUNT_FIXTURE_ERROR \(scenario):underlying:\(fixtureErrorCode(cause))")
+                }
+                guard attempt < attempts, ["timeout", "connection", "other"].contains(category) else { throw error }
             }
-            print("ONESA_ACCOUNT_FIXTURE_TRANSPORT \(scenario):\(category)")
-            print("ONESA_ACCOUNT_FIXTURE_ERROR \(scenario):primary:\(fixtureErrorCode(error))")
-            if let cause = (error as NSError).userInfo[NSUnderlyingErrorKey] as? NSError {
-                print("ONESA_ACCOUNT_FIXTURE_ERROR \(scenario):underlying:\(fixtureErrorCode(cause))")
-            }
-            throw error
+            checkpoint("fixture-read-retried")
+            try await Task.sleep(nanoseconds: UInt64(attempt) * 500_000_000)
+            attempt += 1
         }
     }
 

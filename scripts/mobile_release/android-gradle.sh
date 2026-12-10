@@ -84,19 +84,40 @@ kotlin_plugin_unresolved() {
     grep -Eq "could not resolve plugin artifact 'org\.jetbrains\.kotlin(\.jvm:org\.jetbrains\.kotlin\.jvm\.gradle\.plugin|:kotlin-gradle-plugin):2\.2\.0'" "$output"
 }
 
+# Print only the HTTP status of the exact locked Kotlin plugin files Gradle asks
+# for, so a refusing repository is distinguishable from Gradle's own cache.
+probe() {
+  local code
+  code=$(curl --silent --location --proto '=https' --proto-redir '=https' --connect-timeout 10 \
+    --max-time 15 --write-out '%{http_code}' --output /dev/null "$1" 2>/dev/null) || true
+  [[ $code =~ ^[0-9]{3}$ ]] || code=000
+  printf '%s' "$code"
+}
+kotlin=org/jetbrains/kotlin
+probe_repositories() {
+  local marker=org.jetbrains.kotlin.jvm.gradle.plugin
+  printf 'Kotlin plugin repository HTTP status: Maven Central marker %s, implementation %s; Gradle Plugin Portal implementation %s.\n' \
+    "$(probe "https://repo.maven.apache.org/maven2/$kotlin/jvm/$marker/2.2.0/$marker-2.2.0.pom")" \
+    "$(probe "https://repo.maven.apache.org/maven2/$kotlin/kotlin-gradle-plugin/2.2.0/kotlin-gradle-plugin-2.2.0.pom")" \
+    "$(probe "https://plugins.gradle.org/m2/$kotlin/kotlin-gradle-plugin/2.2.0/kotlin-gradle-plugin-2.2.0.pom")"
+}
+
 # Both resolver paths have failed on cold runners while the plugin repositories
 # briefly refused requests. Keep the normal marker path first, then retry only the
 # locked included build's pre-compile resolution error through the canonical
 # implementation after bounded pauses. Every other failure keeps its own status.
+# Retries refresh dependencies: Gradle remembers a module reported missing, so an
+# unrefreshed retry can fail within seconds without asking a repository again.
 for index in "${!delays[@]}"; do
   kotlin_plugin_unresolved || exit "$status"
-  extra=()
+  extra=(--refresh-dependencies)
   # The final attempt records the resolution cause chain for the next diagnosis.
-  if (( index == ${#delays[@]} - 1 )); then extra=(--stacktrace); fi
+  if (( index == ${#delays[@]} - 1 )); then extra+=(--stacktrace); fi
   printf 'Retrying the locked React Native Kotlin plugin through its canonical implementation after %ss (%d/%d).\n' \
     "${delays[index]}" "$((index + 1))" "${#delays[@]}"
   sleep "${delays[index]}"
-  if ONESA_DRONE_KOTLIN_MARKER_RETRY=1 bash "$gradle" --init-script "$work/foojay.gradle" "${network[@]}" ${extra[@]+"${extra[@]}"} "$@" 2>&1 | tee "$output"; then
+  probe_repositories
+  if ONESA_DRONE_KOTLIN_MARKER_RETRY=1 bash "$gradle" --init-script "$work/foojay.gradle" "${network[@]}" "${extra[@]}" "$@" 2>&1 | tee "$output"; then
     exit 0
   else
     status=$?

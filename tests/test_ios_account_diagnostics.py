@@ -104,6 +104,7 @@ ONESA_ACCOUNT_CHECKPOINT member:cold:portal-page-not-served
 ONESA_ACCOUNT_CHECKPOINT member:cold:portal-page-served-private
 ONESA_ACCOUNT_CHECKPOINT member:cold:browser-wait-failed
 ONESA_ACCOUNT_CHECKPOINT admin:cold:portal-page-served
+ONESA_ACCOUNT_CHECKPOINT admin:cold:fixture-read-retried
 ONESA_ACCOUNT_CHECKPOINT member:cold:interaction-not-observed
 ONESA_ACCOUNT_CHECKPOINT member:cold:unexpected-credential-route
 ONESA_ACCOUNT_CHECKPOINT admin:cold:retry-visible-form-touch
@@ -118,7 +119,7 @@ ONESA_ACCOUNT_STATE person@example.test:cold:app-foreground
 """)
         self.assertEqual(result["checkpoints"], [
             "member:cold:sign-in-tapped", "member:cold:portal-page-not-served", "member:cold:browser-wait-failed",
-            "admin:cold:portal-page-served", "member:cold:interaction-not-observed",
+            "admin:cold:portal-page-served", "admin:cold:fixture-read-retried", "member:cold:interaction-not-observed",
             "member:cold:unexpected-credential-route", "admin:cold:retry-visible-form-touch",
         ])
         self.assertEqual(result["observed_states"], [

@@ -200,6 +200,14 @@ esac
                     self.assertTrue(call.endswith("assembleDebug"), call)
                 stacktraces = [call for call in calls if "--stacktrace" in call.split()]
                 self.assertEqual(stacktraces, calls[3:] if len(calls) == 4 else [])
+                # Only retries refresh Gradle's cached missing-module results,
+                # each after printing the repositories' bare HTTP status codes.
+                refreshed = [call for call in calls if "--refresh-dependencies" in call.split()]
+                self.assertEqual(refreshed, calls[1:])
+                probes = re.findall(r"^Kotlin plugin repository HTTP status: Maven Central marker (\d{3}), "
+                                    r"implementation (\d{3}); Gradle Plugin Portal implementation (\d{3})\.$",
+                                    result.stdout, re.MULTILINE)
+                self.assertEqual(probes, [("000", "000", "000")] * (len(calls) - 1))
 
     def test_gradle_retry_delays_must_be_small_whole_seconds(self):
         wrapper = native.ROOT / "scripts/mobile_release/android-gradle.sh"
