@@ -125,7 +125,7 @@ def main():
     require(os.environ.get("EXPO_PUBLIC_DRONE_DEV_ORIGIN") == "https://127.0.0.1:54844"
             and adb("emu", "avd", "name").splitlines()[0] == "OnesaIdentityFixture"
             and shell("getprop", "ro.build.version.sdk") == "33", "Expected the disposable identity fixture")
-    for role, label in (("member", "Fixture workspace · operator"), ("admin", "Portal administrator")):
+    for role, label in (("member", "Fixture workspace · operator"), ("admin", "Onesa administrator")):
         # Each role's first case is cold. The preceding role's confirmed central
         # logout is asserted below before this next-role browser reset.
         require(shell("pm", "clear", "com.android.chrome") == "Success",

@@ -22,10 +22,25 @@ import {
   showProductOverview,
 } from "./productEntry";
 import {
-  accountError,
+  accountNotice,
   startSharedSignIn,
   WorkspaceChooser,
+  type NoticeTone,
 } from "./SharedAccount";
+import {
+  commandFeedback,
+  flightStates,
+  lifecycleProgress,
+  nextStep,
+  terminalStates,
+  type CommandFeedback,
+} from "./missionFlow";
+import {
+  connectionLabel,
+  missionReportCsv,
+  trackingStatus,
+} from "./consoleText";
+import SiteFooter from "./SiteFooter";
 import type {
   Aircraft,
   Mission,
@@ -54,7 +69,7 @@ const groups = [
   ["INTELLIGENCE", "AI assistant", "Analytics"],
   ["SYSTEM", "Cybersecurity", "Infrastructure monitor", "Administration"],
 ];
-const terminal = ["completed", "cancelled", "aborted"];
+const terminal: readonly string[] = terminalStates;
 const human = (s: string) => s.replaceAll("_", " ");
 function Icon({ name = "" }: { name?: string }) {
   const index = groups.flat().indexOf(name) % 4;
@@ -95,8 +110,23 @@ function Badge({ state }: { state: string }) {
     </span>
   );
 }
-function Empty({ children }: { children: ReactNode }) {
-  return <div className="empty">{children}</div>;
+function Empty({
+  children,
+  action,
+}: {
+  children: ReactNode;
+  action?: { label: string; onClick: () => void };
+}) {
+  return (
+    <div className="empty">
+      <p>{children}</p>
+      {action && (
+        <button className="primary" onClick={action.onClick}>
+          {action.label}
+        </button>
+      )}
+    </div>
+  );
 }
 function App() {
   const localSimulator = ["127.0.0.1", "localhost", "[::1]"].includes(window.location.hostname);
@@ -122,9 +152,13 @@ function App() {
       region: "illustrative-campus",
     }),
     [selected, setSelected] = useState(""),
-    [notice, setNotice] = useState(accountError),
+    [noticeState, setNoticeState] = useState(accountNotice),
     [busy, setBusy] = useState(false),
-    [commandStatus, setCommandStatus] = useState(""),
+    [commandStatus, setCommandStatus] = useState<CommandFeedback | null>(
+      null,
+    ),
+    [confirmCancel, setConfirmCancel] = useState<Mission | null>(null),
+    [workspaceName, setWorkspaceName] = useState(""),
     [connection, setConnection] = useState<StreamStatus>("connecting"),
     [mobile, setMobile] = useState(false),
     [compactNavigation, setCompactNavigation] = useState(
@@ -155,6 +189,11 @@ function App() {
       value: DispatchPreview;
     } | null>(null),
     [routeIndex, setRouteIndex] = useState(0);
+  const notice = noticeState.text;
+  const setNotice = useCallback(
+    (text: string, tone: NoticeTone = "error") => setNoticeState({ text, tone }),
+    [],
+  );
   const navigationDialog = useRef<HTMLDialogElement>(null);
   const desktopNavigation = useRef<HTMLElement>(null);
   const navigationToggle = useRef<HTMLButtonElement>(null);
@@ -229,7 +268,9 @@ function App() {
     currentAction.current++;
     snapshotVersion.current++;
     activeCommand.current = null;
-    setCommandStatus("");
+    setCommandStatus(null);
+    setConfirmCancel(null);
+    setWorkspaceName("");
     setBusy(false);
     setNotice("");
     setSignOutAccountUrl("");
@@ -327,6 +368,22 @@ function App() {
   useEffect(() => {
     if (user?.tenant_id) clearRequestedView();
   }, [user?.tenant_id]);
+  useEffect(() => {
+    // Shared accounts can hold several workspaces: name the open one.
+    if (!user?.identity_managed || !user.tenant_id) return;
+    let active = true;
+    void api<{ workspaces: { id: string; name: string }[] }>("/auth/workspaces")
+      .then((result) => {
+        const current = result.workspaces.find((w) => w.id === user.tenant_id);
+        if (active && current) setWorkspaceName(current.name);
+      })
+      .catch(() => {
+        // The generic label remains; the workspace itself is unaffected.
+      });
+    return () => {
+      active = false;
+    };
+  }, [user?.identity_managed, user?.tenant_id]);
   useEffect(() => {
     if (!user?.tenant_id) return;
     let stopped = false;
@@ -444,8 +501,8 @@ function App() {
     if (activeCommand.current) return;
     const key = crypto.randomUUID();
     activeCommand.current = key;
-    const description = `${human(action)} · ${label}`;
-    setCommandStatus(`Pending — ${description}`);
+    setConfirmCancel(null);
+    setCommandStatus(commandFeedback("pending", action, label));
     await run(async () => {
       try {
         const result = await api<{ id: string; revision: number }>(
@@ -463,9 +520,7 @@ function App() {
         if (result.id !== target.id || !(result.revision > target.revision))
           throw new Error("Unrecognized command acknowledgement");
         if (activeCommand.current !== key) return;
-        setCommandStatus(
-          `Acknowledged by simulator — ${description} (revision ${result.revision})`,
-        );
+        setCommandStatus(commandFeedback("done", action, label));
       } catch (error) {
         if (
           activeCommand.current !== key ||
@@ -473,16 +528,22 @@ function App() {
         )
           return;
         if (error instanceof APIError && error.status === 408) {
-          setCommandStatus(`Timed out — ${description}. ${error.message}.`);
-        } else if (error instanceof APIError && error.status < 500) {
-          setCommandStatus(`Failed — ${description}. ${error.message}.`);
-        } else {
-          const status =
-            error instanceof Error && error.name === "TimeoutError"
-              ? "Timed out"
-              : "Acknowledgement unavailable";
           setCommandStatus(
-            `${status} — ${description}. Check the latest state before sending another command.`,
+            commandFeedback("timeout", action, label, error.message),
+          );
+        } else if (error instanceof APIError && error.status < 500) {
+          setCommandStatus(
+            commandFeedback("failed", action, label, error.message),
+          );
+        } else {
+          setCommandStatus(
+            commandFeedback(
+              error instanceof Error && error.name === "TimeoutError"
+                ? "timeout"
+                : "unknown",
+              action,
+              label,
+            ),
           );
         }
       } finally {
@@ -525,6 +586,17 @@ function App() {
     }
   }
   const canOperate = !!user && user.role !== "viewer";
+  const openAircraftForm = () => {
+    setEdit(null);
+    setModal("aircraft");
+  };
+  const openDeliveryForm = () => setModal("delivery");
+  const registerAction = canOperate
+    ? { label: "Register aircraft", onClick: openAircraftForm }
+    : undefined;
+  const deliveryAction = canOperate
+    ? { label: "New delivery", onClick: openDeliveryForm }
+    : undefined;
   if (boot)
     return (
       <div className="initial">
@@ -538,7 +610,7 @@ function App() {
           <span className="wordmark">
             ONESA <small>DRONE</small>
           </span>
-          <p className="eyebrow">PHYSICAL AI / AUTONOMOUS LOGISTICS</p>
+          <p className="eyebrow">AERIAL LOGISTICS · SIMULATION ONLY</p>
           <h1>
             Intelligent delivery.
             <br />
@@ -620,12 +692,24 @@ function App() {
           ) : !localSimulator ? (
             <p role="status">Drone shared sign-in is temporarily unavailable. Reload this page to retry.</p>
           ) : null}
-          {(sharedAccount || !localSimulator) && <>
-            <a className="identity-link" href={droneRegistration + "&audience=user"} onClick={() => rememberRequestedView(entryView)}>Create an Onesa account</a>
-            <a className="identity-link" href={droneRegistration + "&audience=admin"} onClick={() => rememberRequestedView(entryView)}>Request administrator access</a>
-          </>}
+          {(sharedAccount || !localSimulator) && (
+            <div className="identity-secondary">
+              <p>New to Onesa?</p>
+              <ul>
+                <li>
+                  <a href={droneRegistration + "&audience=user"} onClick={() => rememberRequestedView(entryView)}>Create an Onesa account</a>
+                </li>
+                <li>
+                  <a href={droneRegistration + "&audience=admin"} onClick={() => rememberRequestedView(entryView)}>Request administrator access</a>
+                </li>
+              </ul>
+            </div>
+          )}
           {notice && (
-            <div role="alert" className="error identity-notice">
+            <div
+              role={noticeState.tone === "error" ? "alert" : "status"}
+              className={`notice notice-${noticeState.tone} identity-notice`}
+            >
               <p>{notice}</p>
               {signOutAccountUrl && (
                 <a className="identity-link" href={signOutAccountUrl}>
@@ -639,6 +723,7 @@ function App() {
             Aircraft performance and environments are illustrative. This
             software does not authorize physical flight.
           </p>
+          <SiteFooter />
         </main>
       </div>
     );
@@ -648,6 +733,7 @@ function App() {
         user={user}
         busy={busy}
         notice={notice}
+        noticeTone={noticeState.tone}
         onSelect={(id) =>
           void run(async () => {
             const account = await api<User>("/auth/workspace", "POST", {
@@ -669,10 +755,20 @@ function App() {
       />
     );
   const active = data.missions.filter((m) =>
-    ["taking_off", "outbound", "delivering", "returning", "landing"].includes(
-      m.state,
-    ),
+    (flightStates as readonly string[]).includes(m.state),
   );
+  const firstRun = {
+    aircraft: data.aircraft.length > 0,
+    delivery: data.missions.length > 0,
+    launched: data.missions.some(
+      (m) =>
+        m.delivered ||
+        (
+          [...flightStates, "paused", "completed", "aborted"] as string[]
+        ).includes(m.state),
+    ),
+  };
+  const firstRequest = data.missions.find((m) => m.state !== "cancelled");
   const scene = (
     <div className="visual">
       <div className="scene-controls">
@@ -773,6 +869,12 @@ function App() {
       </select>
     </label>
   );
+  // A confirmation applies only to the state the operator reviewed.
+  const cancelOpen =
+    !!flight &&
+    confirmCancel?.id === flight.id &&
+    confirmCancel.state === flight.state &&
+    !terminal.includes(flight.state);
   const telemetry =
     flight &&
     (replay !== null ? history?.telemetry[replay] : flight.last_telemetry);
@@ -799,9 +901,11 @@ function App() {
         )}
       </div>
       <div className="workspace">
-        <span className="workspace-symbol">O</span>
+        <span className="workspace-symbol" aria-hidden="true">
+          {(workspaceName || "Simulation workspace")[0].toUpperCase()}
+        </span>
         <div>
-          Simulation workspace
+          {workspaceName || "Simulation workspace"}
           <small>
             {user.global_admin ? "Onesa administrator" : `${user.role} access`}
           </small>
@@ -957,7 +1061,7 @@ function App() {
                   connection === "receiving" ? "live-dot" : "pending-dot"
                 }
               />
-              {connection}
+              {connectionLabel(connection)}
             </span>
             <span className="avatar" title={user.email}>
               {user.email[0].toUpperCase()}
@@ -979,18 +1083,8 @@ function App() {
             </div>
             {canOperate && (
               <div className="actions">
-                <button
-                  onClick={() => {
-                    setEdit(null);
-                    setModal("aircraft");
-                  }}
-                >
-                  + Register aircraft
-                </button>
-                <button
-                  className="primary"
-                  onClick={() => setModal("delivery")}
-                >
+                <button onClick={openAircraftForm}>+ Register aircraft</button>
+                <button className="primary" onClick={openDeliveryForm}>
                   + New delivery
                 </button>
               </div>
@@ -1004,9 +1098,17 @@ function App() {
             </p>
           </div>
           {commandStatus && (
-            <p className="command-feedback" role="status">
-              {commandStatus}
-            </p>
+            <div
+              className={`command-feedback notice notice-${commandStatus.tone === "success" ? "success" : commandStatus.tone === "error" ? "error" : "info"}`}
+              role="status"
+            >
+              <p>{commandStatus.text}</p>
+              {commandStatus.tone !== "pending" && (
+                <button className="quiet" onClick={() => setCommandStatus(null)}>
+                  Dismiss
+                </button>
+              )}
+            </div>
           )}
           {connection !== "receiving" && connection !== "connecting" && (
             <p className="error" role="status">
@@ -1016,8 +1118,11 @@ function App() {
             </p>
           )}
           {notice && (
-            <div className="error" role="alert">
-              {notice}
+            <div
+              className={`notice notice-${noticeState.tone}`}
+              role={noticeState.tone === "error" ? "alert" : "status"}
+            >
+              <p>{notice}</p>
               <button className="quiet" onClick={() => setNotice("")}>
                 Dismiss
               </button>
@@ -1025,6 +1130,84 @@ function App() {
           )}
           {page === "Dashboard" && (
             <>
+              {canOperate && data.at > 0 && !firstRun.launched && (
+                <section
+                  className="getting-started"
+                  aria-labelledby="getting-started-title"
+                >
+                  <div>
+                    <h2 id="getting-started-title">
+                      Run your first simulated delivery
+                    </h2>
+                    <p>
+                      Three steps take a virtual parcel from request to
+                      landing. Nothing physical flies.
+                    </p>
+                  </div>
+                  <ol>
+                    {[
+                      {
+                        done: firstRun.aircraft,
+                        title: "Register an aircraft",
+                        text: "Add an illustrative drone with its payload and endurance.",
+                        action: firstRun.aircraft ? null : (
+                          <button className="primary" onClick={openAircraftForm}>
+                            Register aircraft
+                          </button>
+                        ),
+                      },
+                      {
+                        done: firstRun.delivery,
+                        title: "Create a delivery",
+                        text: "Enter a reference, package weight and virtual destination. You get a private tracking link to share.",
+                        action: firstRun.delivery ? null : (
+                          <button
+                            className={firstRun.aircraft ? "primary" : ""}
+                            onClick={openDeliveryForm}
+                          >
+                            New delivery
+                          </button>
+                        ),
+                      },
+                      {
+                        done: firstRun.launched,
+                        title: "Plan, check and launch",
+                        text: "In Mission control: plan and assign, validate preflight, authorize, then launch and follow the flight.",
+                        action: firstRun.delivery ? (
+                          <button
+                            className="primary"
+                            onClick={() => {
+                              if (firstRequest) setSelected(firstRequest.id);
+                              navigate("Mission control");
+                            }}
+                          >
+                            Open Mission control
+                          </button>
+                        ) : null,
+                      },
+                    ].map((step, index) => (
+                      <li
+                        key={step.title}
+                        className={step.done ? "step-done" : undefined}
+                      >
+                        <span className="step-mark" aria-hidden="true">
+                          {step.done ? "✓" : index + 1}
+                        </span>
+                        <div>
+                          <h3>
+                            {step.title}
+                            {step.done && (
+                              <span className="step-state"> · Done</span>
+                            )}
+                          </h3>
+                          <p>{step.text}</p>
+                        </div>
+                        {step.action}
+                      </li>
+                    ))}
+                  </ol>
+                </section>
+              )}
               <div className="metrics">
                 <Metric
                   label="Aircraft in fleet"
@@ -1075,6 +1258,7 @@ function App() {
                     </button>
                   </div>
                   <MissionList
+                    onCreate={deliveryAction?.onClick}
                     missions={data.missions.slice(0, 4)}
                     selected={flight?.id}
                     select={(m) => {
@@ -1094,7 +1278,10 @@ function App() {
                     </button>
                   </div>
                   {!data.aircraft.length ? (
-                    <Empty>Register an illustrative aircraft to begin.</Empty>
+                    <Empty action={registerAction}>
+                      No aircraft yet. Register an illustrative aircraft to plan
+                      deliveries.
+                    </Empty>
                   ) : (
                     data.aircraft.slice(0, 4).map((a) => (
                       <div className="fleet-row" key={a.id}>
@@ -1141,9 +1328,9 @@ function App() {
                 <p>{data.aircraft.length} aircraft</p>
               </div>
               {!data.aircraft.length ? (
-                <Empty>
-                  No aircraft registered. Add an illustrative configuration to
-                  start.
+                <Empty action={registerAction}>
+                  No aircraft registered yet. Add an illustrative configuration
+                  to start planning deliveries.
                 </Empty>
               ) : (
                 <div className="aircraft-grid">
@@ -1437,6 +1624,7 @@ function App() {
                       : "Missions"}
                   </h2>
                   <MissionList
+                    onCreate={deliveryAction?.onClick}
                     missions={data.missions}
                     selected={flight?.id}
                     select={(m) => setSelected(m.id)}
@@ -1455,6 +1643,35 @@ function App() {
                         <h2>{flight.label}</h2>
                         <Badge state={flight.state} />
                       </div>
+                      <ol
+                        className="lifecycle"
+                        aria-label="Mission progress"
+                      >
+                        {lifecycleProgress(flight.state).map((step) => (
+                          <li
+                            key={step.id}
+                            className={`lifecycle-${step.status}`}
+                            aria-current={
+                              step.status === "current" ? "step" : undefined
+                            }
+                          >
+                            <span className="lifecycle-mark" aria-hidden="true">
+                              {step.status === "done" ? "✓" : ""}
+                            </span>
+                            <span>
+                              {step.label}
+                              <span className="visually-hidden">
+                                {step.status === "done"
+                                  ? " (done)"
+                                  : step.status === "current"
+                                    ? " (current step)"
+                                    : ""}
+                              </span>
+                            </span>
+                          </li>
+                        ))}
+                      </ol>
+                      <p className="next-step">{nextStep(flight, canOperate)}</p>
                       <p>
                         {flight.package_weight} kg · {flight.package_kind}{" "}
                         package · {human(flight.scenario)}
@@ -1584,8 +1801,12 @@ function App() {
                           ))}
                           {!terminal.includes(flight.state) && (
                             <button
-                              disabled={busy}
-                              onClick={() => void act(flight, "cancel")}
+                              disabled={busy || cancelOpen}
+                              aria-expanded={cancelOpen}
+                              aria-controls={
+                                cancelOpen ? "cancel-confirmation" : undefined
+                              }
+                              onClick={() => setConfirmCancel(flight)}
                             >
                               Cancel mission
                             </button>
@@ -1616,6 +1837,38 @@ function App() {
                           )}
                         </div>
                       )}
+                      {canOperate && cancelOpen && confirmCancel && (
+                          <div
+                            id="cancel-confirmation"
+                            className="confirmation"
+                            role="group"
+                            aria-labelledby="cancel-confirmation-title"
+                          >
+                            <p id="cancel-confirmation-title">
+                              <strong>Cancel “{confirmCancel.label}”?</strong>{" "}
+                              {(flightStates as readonly string[]).includes(
+                                flight.state,
+                              )
+                                ? "The aircraft returns to virtual home without delivering, and the mission ends."
+                                : "The delivery request ends and can't be reopened. You can create a new delivery later."}
+                            </p>
+                            <div className="actions">
+                              <button
+                                className="danger"
+                                disabled={busy}
+                                onClick={() => void act(confirmCancel, "cancel")}
+                              >
+                                Yes, cancel mission
+                              </button>
+                              <button
+                                disabled={busy}
+                                onClick={() => setConfirmCancel(null)}
+                              >
+                                Keep mission
+                              </button>
+                            </div>
+                          </div>
+                        )}
                       {flight.state === "authorized" && (
                         <p className="fine">
                           Simulation authorization expires at{" "}
@@ -1639,7 +1892,11 @@ function App() {
                               events. Earlier events are outside this view.
                             </p>
                           )}
-                          <ol className="timeline">
+                          <ol
+                            className="timeline"
+                            tabIndex={0}
+                            aria-label="Mission events"
+                          >
                             {history.events.map((e) => (
                               <li key={e.id}>
                                 <div>
@@ -1659,7 +1916,10 @@ function App() {
                       )}
                     </>
                   ) : (
-                    <Empty>Create a delivery request to begin.</Empty>
+                    <Empty>
+                      Mission details and progress appear here once you create a
+                      delivery.
+                    </Empty>
                   )}
                 </section>
               </div>
@@ -1807,8 +2067,9 @@ function App() {
                         setModal("delivery");
                         sessionStorage.setItem("drone-scenario", s.id);
                       }}
+                      aria-label={`Try the ${s.name} scenario`}
                     >
-                      Create scenario
+                      Try this scenario
                     </button>
                   )}
                 </article>
@@ -1911,7 +2172,12 @@ function App() {
                     </div>
                   ))
                 ) : (
-                  <Empty>
+                  <Empty
+                    action={{
+                      label: "Open Mission control",
+                      onClick: () => navigate("Mission control"),
+                    }}
+                  >
                     Complete a simulated delivery to build operational evidence.
                   </Empty>
                 )}
@@ -1919,14 +2185,28 @@ function App() {
               <section className="report">
                 <h2>Operational report</h2>
                 <p>
-                  Export aggregate simulation counts and the latest 100 mission
-                  outcomes. Contains synthetic operational identifiers. No
+                  Export the latest 100 mission outcomes as CSV for a
+                  spreadsheet, or the full report with aggregate counts as JSON.
+                  Both contain synthetic operational identifiers only. No
                   customer address or tracking capability is exported.
                 </p>
-                <button
-                  onClick={() => {
-                    const blob = new Blob(
-                      [
+                <div className="actions">
+                  <button
+                    onClick={() =>
+                      saveFile(
+                        "onesa-simulation-report.csv",
+                        "text/csv",
+                        missionReportCsv(data.missions),
+                      )
+                    }
+                  >
+                    Download CSV
+                  </button>
+                  <button
+                    onClick={() =>
+                      saveFile(
+                        "onesa-simulation-report.json",
+                        "application/json",
                         JSON.stringify(
                           {
                             mode: "simulation",
@@ -1942,19 +2222,12 @@ function App() {
                           null,
                           2,
                         ),
-                      ],
-                      { type: "application/json" },
-                    );
-                    const url = URL.createObjectURL(blob);
-                    const a = document.createElement("a");
-                    a.href = url;
-                    a.download = "onesa-simulation-report.json";
-                    a.click();
-                    setTimeout(() => URL.revokeObjectURL(url), 1000);
-                  }}
-                >
-                  Download report
-                </button>
+                      )
+                    }
+                  >
+                    Download report
+                  </button>
+                </div>
               </section>
             </>
           )}
@@ -2034,7 +2307,11 @@ function App() {
                 </section>
                 <section>
                   <h2>Durable audit journal</h2>
-                  <ol className="timeline">
+                  <ol
+                    className="timeline"
+                    tabIndex={0}
+                    aria-label="Audit journal"
+                  >
                     {extra.audit.map((a: any) => (
                       <li key={a.id}>
                         <strong>{human(a.action)}</strong>
@@ -2133,7 +2410,7 @@ function App() {
                           Object.fromEntries(f),
                         );
                         setPrefs(p);
-                        setNotice("Operating preferences saved.");
+                        setNotice("Operating preferences saved.", "success");
                       });
                     }}
                   >
@@ -2335,10 +2612,13 @@ function App() {
                 preferences.
               </Empty>
             ))}
-          <MobileDownloads />
+          <MobileDownloads hideWhenUnavailable />
           <footer className="console-footer">
-            <span>ONESA DRONE · DEVELOPMENT RELEASE 0.1</span>
-            <span>SIMULATED DATA · NO FLIGHT CERTIFICATION</span>
+            <SiteFooter />
+            <span>
+              Onesa Drone · development release 0.1 · simulated data, no flight
+              certification
+            </span>
           </footer>
         </main>
       </div>
@@ -2620,9 +2900,12 @@ function App() {
             </form>
           )}
           {notice && (
-            <p className="error" role="alert">
-              {notice}
-            </p>
+            <div
+              className={`notice notice-${noticeState.tone}`}
+              role={noticeState.tone === "error" ? "alert" : "status"}
+            >
+              <p>{notice}</p>
+            </div>
           )}
         </Modal>
       )}
@@ -2642,8 +2925,10 @@ function App() {
               onClick={() =>
                 void navigator.clipboard
                   .writeText(track)
-                  .then(() => setNotice("Tracking link copied."))
-                  .catch(() => setNotice("Select and copy the link manually."))
+                  .then(() => setNotice("Tracking link copied.", "success"))
+                  .catch(() =>
+                    setNotice("Select and copy the link manually.", "info"),
+                  )
               }
             >
               Copy link
@@ -2656,6 +2941,14 @@ function App() {
       )}
     </div>
   );
+}
+function saveFile(name: string, type: string, content: string) {
+  const url = URL.createObjectURL(new Blob([content], { type }));
+  const link = document.createElement("a");
+  link.href = url;
+  link.download = name;
+  link.click();
+  setTimeout(() => URL.revokeObjectURL(url), 1000);
 }
 function Metric({
   label,
@@ -2678,10 +2971,12 @@ function MissionList({
   missions,
   selected,
   select,
+  onCreate,
 }: {
   missions: Mission[];
   selected?: string;
   select: (m: Mission) => void;
+  onCreate?: () => void;
 }) {
   return missions.length ? (
     <div className="mission-list">
@@ -2705,7 +3000,9 @@ function MissionList({
       ))}
     </div>
   ) : (
-    <Empty>
+    <Empty
+      action={onCreate ? { label: "New delivery", onClick: onCreate } : undefined}
+    >
       No missions yet. Register a delivery to plan your first virtual flight.
     </Empty>
   );
@@ -2781,20 +3078,35 @@ function Modal({
   );
 }
 function Tracking({ token }: { token: string }) {
-  const [data, setData] = useState<any>(null),
-    [error, setError] = useState("");
+  const [data, setData] = useState<{
+      state: string;
+      delivered: boolean;
+      progress_percent: number;
+      expires?: number;
+    } | null>(null),
+    [error, setError] = useState<"expired" | "unavailable" | "">(""),
+    [updated, setUpdated] = useState<Date | null>(null);
   useEffect(() => {
+    document.title = "Delivery tracking · Onesa Drone";
     let stopped = false;
     let timer: ReturnType<typeof setTimeout>;
     const read = () =>
-      api("/tracking/" + encodeURIComponent(token))
+      api<{
+        state: string;
+        delivered: boolean;
+        progress_percent: number;
+        expires?: number;
+      }>("/tracking/" + encodeURIComponent(token))
         .then((d) => {
           if (stopped) return;
           setData(d);
           setError("");
+          setUpdated(new Date());
         })
         .catch((e) => {
-          if (!stopped) setError(e.message);
+          if (stopped) return;
+          // A missing link stays missing; anything else may recover.
+          setError(e instanceof APIError && e.status === 404 ? "expired" : "unavailable");
         })
         .finally(() => {
           if (!stopped) timer = setTimeout(read, 10000);
@@ -2805,40 +3117,69 @@ function Tracking({ token }: { token: string }) {
       clearTimeout(timer);
     };
   }, [token]);
+  const status = data ? trackingStatus(data.state, data.delivered) : "";
   return (
     <main className="tracking">
       <span className="wordmark">
         ONESA <small>DRONE</small>
       </span>
       <p className="eyebrow">PRIVATE DELIVERY TRACKING / SIMULATION</p>
-      <h1>
-        Your virtual delivery,
-        <br />
-        at a glance.
-      </h1>
-      {error ? (
-        <p role="alert">{error}</p>
-      ) : data ? (
+      {error === "expired" ? (
         <>
-          <Badge state={data.state} />
-          <label>
-            Simulation progress
-            <progress max="100" value={data.progress_percent} />
-            {data.progress_percent}%
-          </label>
-          <p>
-            {data.delivered
-              ? "Simulated delivery confirmed."
-              : "Your simulated package is in the delivery workflow."}
-          </p>
+          <h1>This tracking link isn't working.</h1>
+          <div className="notice notice-info" role="status">
+            <p>
+              Tracking links last seven days. This one has expired or was
+              copied incompletely. Ask the person who sent it for a new link.
+            </p>
+          </div>
         </>
       ) : (
-        <p>Loading delivery status…</p>
+        <>
+          <h1>
+            Your virtual delivery,
+            <br />
+            at a glance.
+          </h1>
+          {error === "unavailable" && (
+            <div className="notice notice-error" role="alert">
+              <p>
+                We couldn't load the latest status. We'll try again in 10
+                seconds.
+              </p>
+            </div>
+          )}
+          {data ? (
+            <section className="tracking-status" aria-live="polite">
+              <p className="tracking-state">{status}</p>
+              <label>
+                Delivery progress: {data.progress_percent}%
+                <progress max="100" value={data.progress_percent} />
+              </label>
+              <p>
+                {data.delivered
+                  ? "The simulated delivery is confirmed."
+                  : terminal.includes(data.state)
+                    ? "This simulated delivery has ended."
+                    : "Your simulated package is in the delivery workflow."}
+              </p>
+              <p className="fine">
+                {updated &&
+                  `Updated ${updated.toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" })}. This page refreshes every 10 seconds.`}
+                {data.expires &&
+                  ` The link works until ${new Date(data.expires * 1000).toLocaleDateString([], { day: "numeric", month: "long" })}.`}
+              </p>
+            </section>
+          ) : (
+            !error && <p role="status">Loading delivery status…</p>
+          )}
+        </>
       )}
       <p className="fine">
         Development simulation. This page does not track a physical aircraft or
         an operational delivery service.
       </p>
+      <SiteFooter />
     </main>
   );
 }

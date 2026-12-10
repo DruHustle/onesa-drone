@@ -83,7 +83,7 @@ test("real delivery, telemetry, replay, assistant and tracking", async ({
   await expect(page.locator(".route-options")).toContainText(
     "Alternative 1 · Selected",
   );
-  await expect(page.getByText("receiving", { exact: true })).toBeVisible();
+  await expect(page.locator(".connection")).toHaveText("Live");
   await expect(
     page.getByRole("heading", { name: "Simulation telemetry", exact: true }),
   ).toBeVisible();
@@ -183,7 +183,16 @@ test("fleet maintenance, delivery cancellation and abort, incident resolution an
   await button("Plan & assign").click();
   await button("Reschedule +5 min").click();
   await button("Cancel mission").click();
+  // Cancellation cannot be undone, so it asks once; keeping the mission sends nothing.
+  await expect(page.getByRole("group", { name: /Cancel “Cancelled review parcel”/ })).toBeVisible();
+  await button("Keep mission").click();
+  await expect(page.locator(".mission-detail .badge")).toHaveText(/planned/);
+  await button("Cancel mission").click();
+  await button("Yes, cancel mission").click();
   await expect(page.locator(".mission-detail .badge")).toHaveText(/cancelled/);
+  await expect(page.locator(".next-step")).toHaveText(
+    "Cancelled. Create a new delivery to try again.",
+  );
 
   await button("+ New delivery").click();
   await page.getByLabel("Delivery reference").fill("Aborted review parcel");
@@ -212,7 +221,7 @@ test("fleet maintenance, delivery cancellation and abort, incident resolution an
     delivered: false,
   });
   await expect(page.locator(".command-feedback")).toContainText(
-    "Acknowledged by simulator — abort",
+    "Done: Abort to virtual home · Aborted review parcel",
   );
   await expect(page.locator(".mission-detail .badge")).toHaveText(/aborted/, {
     timeout: 45000,
@@ -251,7 +260,22 @@ test("fleet maintenance, delivery cancellation and abort, incident resolution an
   ).toEqual(["aborted", "cancelled"]);
   expect(JSON.stringify(report)).not.toContain("Cancelled review parcel");
   expect(JSON.stringify(report)).not.toContain("Aborted review parcel");
+  const csvEvent = page.waitForEvent("download");
+  await button("Download CSV").click();
+  const csvDownload = await csvEvent;
+  expect(csvDownload.suggestedFilename()).toBe("onesa-simulation-report.csv");
+  const csvChunks = [];
+  for await (const chunk of (await csvDownload.createReadStream())!)
+    csvChunks.push(chunk);
+  const csv = Buffer.concat(csvChunks).toString("utf8").trim().split("\r\n");
+  expect(csv[0]).toBe('"mission_id","state","scenario","delivered"');
+  expect(csv.slice(1).map((row) => row.split(",")[1]).sort()).toEqual([
+    '"aborted"',
+    '"cancelled"',
+  ]);
+  expect(csv.join("\n")).not.toContain("review parcel");
 });
+
 
 for (const colorScheme of ["light", "dark"] as const)
   for (const width of [390, 768, 1440]) {
