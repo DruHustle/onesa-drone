@@ -7,18 +7,29 @@ import sys
 from pathlib import Path
 
 
+PHASES = (
+    r"(start|account-screen-ready|start-receipt-requested|sign-in-touch-requested|sign-in-tapped|"
+    r"consent-tapped|consent-retried|consent-dismissed|portal-page-served|portal-session-reused|portal-page-not-served|browser-wait-failed|browser-ready|credentials-filled|mfa-visible|submitted|"
+    r"unexpected-credential-route|interaction-not-observed|fixture-read-retried|retry-visible-form-touch|retry-unobserved-start-touch|"
+    r"identity-returned|private-planner-open|keychain-restored|central-logout)"
+)
+
+
 def summarize(text):
     checkpoints = []
     for role, state, phase in re.findall(
-        r"ONESA_ACCOUNT_CHECKPOINT (member|admin):(cold|warm):"
-        r"(start|account-screen-ready|start-receipt-requested|sign-in-touch-requested|sign-in-tapped|"
-        r"consent-tapped|consent-retried|consent-dismissed|browser-wait-failed|browser-ready|credentials-filled|mfa-visible|submitted|"
-        r"unexpected-credential-route|interaction-not-observed|retry-visible-form-touch|retry-unobserved-start-touch|"
-        r"identity-returned|private-planner-open|keychain-restored|central-logout)(?![\w-])", text
+        r"ONESA_ACCOUNT_CHECKPOINT (member|admin):(cold|warm):" + PHASES + r"(?![\w-])", text
     ):
         value = f"{role}:{state}:{phase}"
         if value not in checkpoints:
             checkpoints.append(value)
+    # First arrival at each checkpoint, in whole seconds since the test began.
+    checkpoint_seconds = {}
+    for role, state, phase, seconds in re.findall(
+        r"^ONESA_ACCOUNT_CHECKPOINT_AT (member|admin):(cold|warm):" + PHASES + r":(0|[1-9][0-9]{0,4})(?=\r?$)",
+        text, re.MULTILINE,
+    ):
+        checkpoint_seconds.setdefault(f"{role}:{state}:{phase}", int(seconds))
     patterns = {
         "test-started": r"Test Case .*testPortalSignInAndSystemCallback.* started",
         "test-failed": r"Test Case .*testPortalSignInAndSystemCallback.* failed",
@@ -31,6 +42,16 @@ def summarize(text):
         "assertion-failed": r"XCTAssert\w* failed|XCTUnwrap failed",
         "keyboard-focus-missing": r"(?i)neither element nor any descendant has keyboard focus|does not have keyboard focus",
         "input-event-unavailable": r"(?i)failed to synthesize (?:a |the )?(?:key|event)|failed to send key event",
+        # Fixed XCTest/xcodebuild wording for failures that carry no assertion.
+        "execution-time-exceeded": r"(?i)exceeded execution time allowance",
+        "runner-restarted": r"(?i)restarting after unexpected exit, crash, or test timeout",
+        "test-crashed": r"(?i)\bcrashed with signal\b|\btest crashed\b",
+        "ui-query-timeout": r"(?i)timed out while evaluating ui query|failed to get matching snapshot",
+        "app-idle-timeout": r"(?i)timed out waiting for [^\r\n]{0,80}\bidle\b|failed to wait for [^\r\n]{0,80}\bidle\b",
+        "test-manager-lost": r"(?i)lost connection to (?:the )?test manager|testmanagerd[^\r\n]{0,80}(?:interrupted|invalidated)",
+        "test-runner-interrupted": r"(?i)the test runner hung|test runner exited|testing was interrupted|terminated due to signal",
+        "accessibility-unavailable": r"(?i)timed out while (?:loading|enabling) accessibility|unable to monitor (?:event loop|animations)",
+        "app-not-running": r"(?i)application [^\r\n]{0,80}\bis not running\b|failed to terminate [^\r\n]{0,80}\bapp",
     }
     categories = [name for name, pattern in patterns.items() if re.search(pattern, text)]
     lines = sorted({int(line) for line in re.findall(
@@ -44,6 +65,7 @@ def summarize(text):
         r"interrupted-visible|callback-unconfirmed-visible|invalid-account-visible|reconnect-visible|"
         r"issuer-form-context-visible|browser-text-field-visible|portal-loading-visible|portal-sign-in-visible|"
         r"portal-unavailable-visible|browser-trust-error-visible|browser-network-error-visible|"
+        r"portal-protocol-error-visible|portal-proxy-unavailable-visible|portal-redirect-rejected-visible|"
         r"session-rejected-visible|cancelled-visible|invalid-start-visible|network-failure-visible|timeout-failure-visible|tls-failure-visible|"
         r"app-webview-visible|browser-webview-visible|email-field-visible)(?=\r?$)", text, re.MULTILINE
     ):
@@ -52,9 +74,15 @@ def summarize(text):
             states.append(value)
     result = {"checkpoints": checkpoints, "categories": categories or ["unclassified-failure"],
               "account_test_source_lines": lines}
+    if checkpoint_seconds:
+        result["checkpoint_seconds"] = checkpoint_seconds
+    duration = re.search(r"Test Case '-\[(?:\w{1,64}\.)?AccountTests testPortalSignInAndSystemCallback\]' "
+                         r"(?:passed|failed) \((\d{1,6})(?:\.\d+)? seconds\)", text)
+    if duration:
+        result["test_seconds"] = int(duration.group(1))
     transport = re.findall(
         r"^ONESA_ACCOUNT_FIXTURE_TRANSPORT (member|admin):(cold|warm):"
-        r"(timeout|connection|tls|cancelled|other)(?=\r?$)",
+        r"(timeout|deadline|connection|tls|cancelled|other)(?=\r?$)",
         text, re.MULTILINE,
     )
     if transport:
@@ -63,15 +91,16 @@ def summarize(text):
         ]
     trust = re.findall(
         r"^ONESA_ACCOUNT_FIXTURE_TLS (member|admin):(cold|warm):"
-        r"(unexpected-challenge|rejected|verified)(?=\r?$)", text, re.MULTILINE,
+        r"(evaluating|unexpected-challenge|rejected|verified)(?=\r?$)", text, re.MULTILINE,
     )
     if trust:
         result["fixture_trust_observations"] = [":".join(event) for event in list(dict.fromkeys(trust))[:12]]
-    code_limits = {"url": (-3000, -1), "posix": (1, 255), "osstatus": (-100000, -1), "other": (0, 0)}
+    code_limits = {"url": (-3000, -1), "posix": (1, 255), "osstatus": (-100000, -1),
+                   "cfnetwork": (-100000, 1000), "cocoa": (0, 99999), "cancellation": (0, 0), "other": (0, 0)}
     errors = []
     for role, state, source, domain, raw_code in re.findall(
         r"^ONESA_ACCOUNT_FIXTURE_ERROR (member|admin):(cold|warm):(primary|underlying):"
-        r"(url|posix|osstatus|other):(0|-?[1-9][0-9]{0,5})(?=\r?$)", text, re.MULTILINE,
+        r"(url|posix|osstatus|cfnetwork|cocoa|cancellation|other):(0|-?[1-9][0-9]{0,5})(?=\r?$)", text, re.MULTILINE,
     ):
         code = int(raw_code)
         low, high = code_limits[domain]

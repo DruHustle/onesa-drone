@@ -30,7 +30,12 @@ if [[ -e "$results" ]]; then echo "Choose a new IOS_UI_RESULTS path." >&2; exit 
 mkdir -p "$(dirname "$results")"
 device=''
 metro=''
+sampler=''
 cleanup() {
+  if [[ -n "$sampler" ]]; then
+    kill "$sampler" 2>/dev/null || true; wait "$sampler" 2>/dev/null || true
+    python3 "$repo/scripts/ios-simulator-ui/resources.py" summary "$work/resources.jsonl" || true
+  fi
   if [[ -n "$metro" ]]; then kill "$metro" 2>/dev/null || true; wait "$metro" 2>/dev/null || true; fi
   if [[ -n "$device" ]]; then xcrun simctl shutdown "$device" 2>/dev/null || true; xcrun simctl delete "$device" || true; fi
   rm -rf "$work"
@@ -41,6 +46,15 @@ trap cleanup EXIT
 xcrun simctl list devices available -j > "$work/devices.json"
 xcrun simctl list runtimes -j > "$work/runtimes.json"
 read -r runtime model < <(python3 "$repo/scripts/ios-simulator-ui/select_simulator.py" "$work/devices.json" "$work/runtimes.json")
+# Hosted runners have 3 CPUs and 7 GB. Record load and memory pressure per phase;
+# only bounded numbers are published when this script exits.
+echo setup > "$work/phase"
+python3 "$repo/scripts/ios-simulator-ui/resources.py" sample "$work/phase" "$work/resources.jsonl" &
+sampler=$!
+phase() {
+  printf 'ONESA_IOS_UI_PHASE {"phase": "%s", "seconds": %d}\n' "$1" "$((SECONDS - phase_started))"
+}
+echo boot > "$work/phase"
 booted=false
 for attempt in 1 2; do
   device=$(xcrun simctl create "Onesa Drone UI $$ $attempt" "$model" "$runtime")
@@ -55,6 +69,27 @@ if [[ "$booted" != true ]]; then echo "Fresh simulator boot did not complete." >
 if [[ "$mode" == auth ]]; then
   xcrun simctl keychain "$device" add-root-cert "$FIXTURE_CA"
 fi
+# Boot on the otherwise idle runner (booting after a native compile timed out
+# twice on 24 Nov), then compile the app and UI test runner while the new
+# simulator finishes its first-boot work. Metro and the test start afterwards,
+# and `test-without-building` installs these exact products.
+echo build > "$work/phase"
+phase_started=$SECONDS
+build_arguments=(build-for-testing -workspace ios/OnesaDrone.xcworkspace -scheme OnesaDroneSimulatorUI
+  -configuration Debug -destination "platform=iOS Simulator,id=$device" -derivedDataPath .validation/ios-build
+  ARCHS=arm64 ONLY_ACTIVE_ARCH=YES ENABLE_DEBUG_DYLIB=NO COMPILER_INDEX_STORE_ENABLE=NO)
+if [[ "$mode" == auth ]]; then
+  if ! RCT_NO_LAUNCH_PACKAGER=1 xcodebuild "${build_arguments[@]}" > "$work/private-xcode-build.log" 2>&1; then
+    phase build
+    python3 "$repo/scripts/ios_account_diagnostics.py" "$work/private-xcode-build.log"
+    echo "Installed iOS UI test build did not pass." >&2
+    exit 1
+  fi
+else
+  RCT_NO_LAUNCH_PACKAGER=1 xcodebuild "${build_arguments[@]}"
+fi
+phase build
+echo metro > "$work/phase"
 if curl --noproxy '*' --silent --max-time 2 http://127.0.0.1:8081/status >/dev/null; then
   echo "Port 8081 already has a server. Stop it before running this checkout's Metro." >&2
   exit 1
@@ -73,6 +108,13 @@ if [[ "$ready" != true ]]; then echo "Metro did not start." >&2; exit 1; fi
 profile=planner
 if [[ "$mode" == auth ]]; then profile=account; fi
 python3 "$repo/scripts/verify_native_metro.py" "$work/metro-preflight.json" --profile "$profile"
+# Start the timed UI test only once the new simulator's first-boot work has died
+# down (under one core on average over 15 seconds), or after eight minutes at most.
+# This never fails the run by itself.
+echo settle > "$work/phase"
+phase_started=$SECONDS
+python3 "$repo/scripts/ios-simulator-ui/resources.py" settle "$device"
+phase settle
 if [[ "$mode" == auth ]]; then
   selected=AccountTests/testPortalSignInAndSystemCallback
   # Carry only the public, freshly generated CA into the XCTest process.
@@ -86,13 +128,15 @@ else
   selected=PlannerTests/testOfflineDraftSurvivesRelaunchAndHardwareStaysLocked
   if [[ -n "${IOS_UI_SCREENSHOTS:-}" ]]; then export TEST_RUNNER_ONESA_PLANNER_IMAGES=1; fi
 fi
-arguments=(test -workspace ios/OnesaDrone.xcworkspace -scheme OnesaDroneSimulatorUI
+arguments=(test-without-building -workspace ios/OnesaDrone.xcworkspace -scheme OnesaDroneSimulatorUI
   -configuration Debug -destination "platform=iOS Simulator,id=$device" -parallel-testing-enabled NO
   -derivedDataPath .validation/ios-build -resultBundlePath "$results"
-  "-only-testing:OnesaDroneSimulatorUI/$selected"
-  ARCHS=arm64 ONLY_ACTIVE_ARCH=YES ENABLE_DEBUG_DYLIB=NO COMPILER_INDEX_STORE_ENABLE=NO)
+  "-only-testing:OnesaDroneSimulatorUI/$selected")
+echo test > "$work/phase"
+phase_started=$SECONDS
 if [[ "$mode" == auth ]]; then
   if ! RCT_NO_LAUNCH_PACKAGER=1 xcodebuild "${arguments[@]}" > "$work/private-xcode.log" 2>&1; then
+    phase test
     python3 "$repo/scripts/ios_account_diagnostics.py" "$work/private-xcode.log"
     # Only allowlisted test checkpoint names can be published. Never echo account forms, URLs or Xcode's artifact.
     python3 - "$work/private-xcode.log" <<'PYCODE'
@@ -120,6 +164,7 @@ PYCODE
   fi
 else
   if ! RCT_NO_LAUNCH_PACKAGER=1 xcodebuild "${arguments[@]}"; then
+    phase test
     # Only this signed-out, synthetic planner test may export a failure image.
     if [[ -n "${IOS_UI_SCREENSHOTS:-}" ]]; then
       container=$(xcrun simctl get_app_container "$device" eu.onesa.drone.simulator-ui.xctrunner data 2>/dev/null || true)
@@ -131,6 +176,7 @@ else
     exit 1
   fi
 fi
+phase test
 xcrun xcresulttool get test-results summary --path "$results" > "$work/summary.json"
 receipt="$results.summary.json"
 if [[ "$mode" == auth ]]; then receipt="$mobile/.validation/installed-account-summary.json"; fi
