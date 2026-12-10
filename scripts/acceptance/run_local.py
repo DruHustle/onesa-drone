@@ -155,7 +155,7 @@ def verify_ios_page_receipt(origin, key, ca):
         status, body = receipt({"x-onesa-fixture-control": key})
     except OSError:
         raise RuntimeError("The iOS Portal page receipt is unavailable on host loopback") from None
-    if refused != 404 or page_receipt_count(status, body) != 0:
+    if refused != 404 or page_receipt_count(status, body) != (0, 0):
         raise RuntimeError("The iOS Portal page receipt must refuse a missing key and start at zero")
     report("PASS iOS Portal page receipt requires the fixture key and starts at zero")
 

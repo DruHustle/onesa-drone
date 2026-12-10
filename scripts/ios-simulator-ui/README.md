@@ -35,6 +35,27 @@ preflight. The actual UI, encrypted-draft persistence and hardware-lock assertio
 remain independent and keep their original deadlines. Standalone Release still
 runs its bundled application without Metro.
 
+Both Debug UI paths boot the fresh simulator first, on an otherwise idle runner
+(booting straight after a native compile timed out twice on 24 Nov). They then compile
+the app and UI test runner with `build-for-testing` while the simulator finishes
+its first-boot work, start Metro, and run the selected test with
+`test-without-building` against those exact products. A fresh simulator starts about
+two hundred first-boot processes (posters, Photos, Spotlight, intelligence
+services). Locally they used 1.5 to 3 cores for about four minutes, while a
+long-idle simulator averaged about half a core with short spikes. Hosted macOS
+runners have 3 CPUs and 7 GB. Before the timed test starts, the script waits until
+the simulator's own processes have averaged under one core over the last three
+five-second windows, or eight minutes at most. If the simulator cannot be
+measured, it uses host CPU idle (a mean of at least 60%) instead. It prints
+`ONESA_IOS_UI_SETTLE` with the outcome and basis. This wait never fails the run. Each phase prints `ONESA_IOS_UI_PHASE` with its duration. On exit
+the script prints `ONESA_IOS_UI_RESOURCES` with each phase's peak one-minute load,
+peak swap use, lowest free-memory percentage and swap-out volume. Only those
+numbers leave the private sample file. On an account failure the summary also
+gives each checkpoint's first arrival in whole seconds since the test began, the
+test duration, and fixed XCTest categories for failures that carry no assertion
+(execution allowance, runner restart or interruption, crash, UI query,
+accessibility or idle timeouts, lost test manager, app not running).
+
 The Debug test build disables the compiler index store to keep disposable editor
 index records from exhausting runner storage. All source compilation and the
 complete selected XCTest remain required. The hosted Debug planner boots its
@@ -48,9 +69,14 @@ settings and refuses redirects. The installed app and its system browser keep
 using the simulator keychain. On failure, the harness retains fixed trust
 observations and bounded Foundation error codes. Receipt reads are idempotent
 GETs: after a timeout, connection or unclassified transport error (a hosted run
-once failed one read with CFNetwork error 310), the client retries at most twice
-with a fresh session and records `fixture-read-retried`. It never repeats the
-session-expiry POST, a cancellation or a TLS refusal. Before teardown the host reads
+once failed one read with CFNetwork error 310), the client retries with a fresh
+session for up to 60 seconds and records `fixture-read-retried`. It never repeats the
+session-expiry POST, a cancellation or a TLS refusal. Every read also has its own
+deadline (the request timeout plus five seconds), enforced from a background queue
+and independent of URLSession. Hosted runs had stalled the first receipt read of a
+run for about 15 minutes with no transport error and no trust verdict; such a read now
+ends as `deadline` and is retried. The trust delegate records `evaluating` before
+it calls into the system trust service, so a stall there is visible. Before teardown the host reads
 the fixture receipt again and checks Portal and Drone database readiness. The
 published summary omits request, certificate and exception details.
 
@@ -74,9 +100,17 @@ seconds each. A cold sign-in therefore reads a key-protected fixture receipt
 counting Portal sign-in forms whose interaction data loaded with status 200.
 After the OS consent clears, the test polls only that receipt over HTTP, for up
 to 120 seconds, and inspects the browser's accessibility tree once the count
-rises. It records `portal-page-served` or `portal-page-not-served`. The receipt
-holds one bounded count, refuses requests without the fixture key, and starts
-at zero before the simulator boots. Warm sign-ins are unchanged.
+rises. It records `portal-page-served` or `portal-page-not-served`.
+
+A local run later showed the warm sign-in succeed at the server (Portal reused
+its session and redirected straight back; the app's code exchange returned 200)
+while the test kept polling full WebKit snapshots of the closing sheet, until one
+timed out under load. The receipt therefore also counts native code exchanges.
+A warm sign-in waits, over HTTP only, for either a served Portal page or a new
+exchange. After an exchange it records `portal-session-reused` and inspects only
+the product for its signed-in state; after a served page it looks for the
+"Continue as" control as before. The receipt holds two bounded counts, refuses
+requests without the fixture key, and starts at zero before the simulator boots.
 
 The Portal browser receipt splits authorize answers that are not redirects into
 2xx, 4xx, 5xx and other status classes, and keeps the slowest authorize answer in

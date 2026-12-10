@@ -172,7 +172,10 @@ for (const [host, port, target] of listeners) {
           return;
         }
         res.writeHead(200, { "content-type": "application/json", "cache-control": "no-store" });
-        res.end(JSON.stringify({ interactions: portalBrowserDiagnostics.interaction200 }));
+        // Exchanges show that the browser returned to the app with a code, as a
+        // warm sign-in does when Portal reuses its session without a page.
+        const exchanges = Math.min(999, nativeFlows.reduce((sum, flow) => sum + flow.exchangeAttempts, 0));
+        res.end(JSON.stringify({ interactions: portalBrowserDiagnostics.interaction200, exchanges }));
         return;
       }
       if (port === 54844 && url.pathname === "/__onesa_fixture/credential-receipt") {

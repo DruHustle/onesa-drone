@@ -48,10 +48,11 @@ def _public_key_set(body):
 
 
 def page_receipt_count(status, body):
-    """Return the fixture's served sign-in form count, or ``None`` if the receipt is invalid.
+    """Return the fixture's (served sign-in forms, native code exchanges), or ``None`` if invalid.
 
     The installed iOS test polls this receipt instead of WebKit's accessibility
-    tree while the system browser loads Portal. Accept only the exact bounded shape.
+    tree while the system browser loads Portal or silently returns to the app.
+    Accept only the exact bounded shape.
     """
     if status != 200:
         return None
@@ -59,7 +60,7 @@ def page_receipt_count(status, body):
         value = json.loads(body)
     except (TypeError, ValueError):
         return None
-    if not isinstance(value, dict) or set(value) != {"interactions"}:
+    if not isinstance(value, dict) or set(value) != {"interactions", "exchanges"}:
         return None
-    count = value["interactions"]
-    return count if type(count) is int and 0 <= count <= 999 else None
+    counts = (value["interactions"], value["exchanges"])
+    return counts if all(type(count) is int and 0 <= count <= 999 for count in counts) else None

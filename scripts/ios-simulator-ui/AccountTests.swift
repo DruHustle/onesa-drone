@@ -25,6 +25,9 @@ private final class FixtureSessionDelegate: NSObject, URLSessionTaskDelegate, @u
             completionHandler(.cancelAuthenticationChallenge, nil)
             return
         }
+        // A trust evaluation that never returns leaves "evaluating" without a
+        // verdict; the read's own deadline still ends the wait.
+        print("ONESA_ACCOUNT_FIXTURE_TLS \(scenario):evaluating")
         guard let ca = SecCertificateCreateWithData(nil, caDER as CFData),
               SecTrustSetPolicies(trust, SecPolicyCreateSSL(true, "127.0.0.1" as CFString)) == errSecSuccess,
               SecTrustSetAnchorCertificates(trust, [ca] as CFArray) == errSecSuccess,
@@ -67,12 +70,41 @@ private func fixtureErrorCode(_ error: Error) -> String {
     }
 }
 
+// The read's deadline is independent of URLSession and its delegate queue, so
+// a stalled TLS handshake or trust evaluation cannot hold the test silently.
+private struct FixtureReadDeadline: Error {}
+
+private struct PortalReceipt {
+    let pages: Int
+    let exchanges: Int
+}
+
+private final class FixtureReadResult: @unchecked Sendable {
+    private let lock = NSLock()
+    private var continuation: CheckedContinuation<(Data, URLResponse), Error>?
+
+    init(_ continuation: CheckedContinuation<(Data, URLResponse), Error>) {
+        self.continuation = continuation
+    }
+
+    // Deliver only the first outcome; report whether this call delivered it.
+    func finish(_ result: Result<(Data, URLResponse), Error>) -> Bool {
+        lock.lock()
+        let pending = continuation
+        continuation = nil
+        lock.unlock()
+        pending?.resume(with: result)
+        return pending != nil
+    }
+}
+
 final class AccountTests: XCTestCase {
     @MainActor private lazy var app = XCUIApplication()
     @MainActor private lazy var safari = XCUIApplication(bundleIdentifier: "com.apple.mobilesafari")
     @MainActor private lazy var authSheet = XCUIApplication(bundleIdentifier: "com.apple.SafariViewService")
     @MainActor private lazy var springboard = XCUIApplication(bundleIdentifier: "com.apple.springboard")
     private var scenario = ""
+    private var started = Date()
 
     private enum BrowserOwner: String {
         case product, safari, authentication, springboard, none
@@ -129,6 +161,9 @@ final class AccountTests: XCTestCase {
 
     private func checkpoint(_ phase: String) {
         print("ONESA_ACCOUNT_CHECKPOINT \(scenario):\(phase)")
+        // Whole seconds since the test method started, to separate slow from stalled steps.
+        let seconds = min(99_999, max(0, Int(Date().timeIntervalSince(started))))
+        print("ONESA_ACCOUNT_CHECKPOINT_AT \(scenario):\(phase):\(seconds)")
     }
 
     @MainActor private func signInGeometry(_ stage: String) {
@@ -261,7 +296,7 @@ final class AccountTests: XCTestCase {
         return true
     }
 
-    @MainActor private func awaitBrowser(pageServed: (() async throws -> Bool)? = nil,
+    @MainActor private func awaitBrowser(pageServed: (() async throws -> String?)? = nil,
                                          _ ready: @escaping () -> Bool) async throws -> Bool {
         navigation(0)
         var consentVisible = false
@@ -293,12 +328,12 @@ final class AccountTests: XCTestCase {
         navigation(2)
         if let pageServed {
             // Leave the system browser alone until the fixture has served
-            // Portal's sign-in form data, then inspect the rendered form.
-            guard try await pageServed() else {
+            // Portal's page (or the app has exchanged a code), then inspect.
+            guard let served = try await pageServed() else {
                 checkpoint("portal-page-not-served")
                 return false
             }
-            checkpoint("portal-page-served")
+            checkpoint(served)
         }
         return waitFor(ready)
     }
@@ -410,12 +445,14 @@ final class AccountTests: XCTestCase {
             ProcessInfo.processInfo.environment["ONESA_FIXTURE_CA_DER"].flatMap { Data(base64Encoded: $0) },
             "Disposable fixture CA is available to XCTest"
         )
-        // Receipt reads are idempotent GETs. A hosted simulator has failed one
-        // loopback read among hundreds with a transient CFNetwork error, so
-        // retry a timeout, connection or unclassified transport failure twice
-        // with a fresh session. Never repeat the expiry POST, a cancellation or
-        // a TLS refusal.
-        let attempts = request.httpMethod == "GET" ? 3 : 1
+        // Receipt reads are idempotent GETs. Hosted simulators have failed a
+        // loopback read with a transient CFNetwork error and have stalled the
+        // first read of a run with no error at all. Each attempt therefore has
+        // its own deadline, and a GET retries a timeout, deadline, connection or
+        // unclassified failure with a fresh session for up to 60 seconds. Never
+        // repeat the expiry POST, a cancellation or a TLS refusal.
+        let retryable = request.httpMethod == "GET"
+        let budget = Date().addingTimeInterval(60)
         var attempt = 1
         while true {
             let configuration = URLSessionConfiguration.ephemeral
@@ -431,9 +468,29 @@ final class AccountTests: XCTestCase {
                 delegate: FixtureSessionDelegate(caDER: anchor, scenario: scenario), delegateQueue: nil
             )
             defer { session.invalidateAndCancel() }
+            let label = scenario
+            let deadline = request.timeoutInterval + 5
             let category: String
             do {
-                return try await session.data(for: request)
+                return try await withCheckedThrowingContinuation { continuation in
+                    let result = FixtureReadResult(continuation)
+                    let task = session.dataTask(with: request) { data, response, error in
+                        if let error {
+                            _ = result.finish(.failure(error))
+                        } else if let data, let response {
+                            _ = result.finish(.success((data, response)))
+                        } else {
+                            _ = result.finish(.failure(URLError(.badServerResponse)))
+                        }
+                    }
+                    task.resume()
+                    DispatchQueue.global(qos: .userInitiated).asyncAfter(deadline: .now() + deadline) {
+                        guard result.finish(.failure(FixtureReadDeadline())) else { return }
+                        // Printed off the main actor, so it appears even if the test is blocked.
+                        print("ONESA_ACCOUNT_FIXTURE_TRANSPORT \(label):deadline")
+                        task.cancel()
+                    }
+                }
             } catch {
                 switch (error as? URLError)?.code {
                 case .timedOut: category = "timeout"
@@ -441,17 +498,22 @@ final class AccountTests: XCTestCase {
                 case .secureConnectionFailed, .serverCertificateHasBadDate, .serverCertificateUntrusted,
                      .serverCertificateHasUnknownRoot, .serverCertificateNotYetValid: category = "tls"
                 case .cancelled, .userCancelledAuthentication: category = "cancelled"
-                default: category = error is CancellationError ? "cancelled" : "other"
+                default:
+                    category = error is FixtureReadDeadline ? "deadline" :
+                        error is CancellationError ? "cancelled" : "other"
                 }
-                print("ONESA_ACCOUNT_FIXTURE_TRANSPORT \(scenario):\(category)")
-                print("ONESA_ACCOUNT_FIXTURE_ERROR \(scenario):primary:\(fixtureErrorCode(error))")
-                if let cause = (error as NSError).userInfo[NSUnderlyingErrorKey] as? NSError {
-                    print("ONESA_ACCOUNT_FIXTURE_ERROR \(scenario):underlying:\(fixtureErrorCode(cause))")
+                if category != "deadline" {
+                    print("ONESA_ACCOUNT_FIXTURE_TRANSPORT \(scenario):\(category)")
+                    print("ONESA_ACCOUNT_FIXTURE_ERROR \(scenario):primary:\(fixtureErrorCode(error))")
+                    if let cause = (error as NSError).userInfo[NSUnderlyingErrorKey] as? NSError {
+                        print("ONESA_ACCOUNT_FIXTURE_ERROR \(scenario):underlying:\(fixtureErrorCode(cause))")
+                    }
                 }
-                guard attempt < attempts, ["timeout", "connection", "other"].contains(category) else { throw error }
+                guard retryable, Date() < budget,
+                      ["timeout", "deadline", "connection", "other"].contains(category) else { throw error }
             }
             checkpoint("fixture-read-retried")
-            try await Task.sleep(nanoseconds: UInt64(attempt) * 500_000_000)
+            try await Task.sleep(nanoseconds: UInt64(min(attempt, 4)) * 500_000_000)
             attempt += 1
         }
     }
@@ -479,7 +541,7 @@ final class AccountTests: XCTestCase {
         return observed
     }
 
-    @MainActor private func receivedPortalPages() async throws -> Int {
+    @MainActor private func receivedPortalPages() async throws -> PortalReceipt {
         var request = URLRequest(url: try XCTUnwrap(URL(string: "https://127.0.0.1:54844/__onesa_fixture/page-receipt")))
         request.timeoutInterval = 5
         request.cachePolicy = .reloadIgnoringLocalCacheData
@@ -489,20 +551,25 @@ final class AccountTests: XCTestCase {
         let status = try XCTUnwrap(response as? HTTPURLResponse).statusCode
         _ = try XCTUnwrap(status == 200 ? true : nil, "Portal page receipt is available")
         let counts = try JSONDecoder().decode([String: Int].self, from: data)
-        return try XCTUnwrap(counts["interactions"], "Fixture returned its served sign-in form count")
+        _ = try XCTUnwrap(Set(counts.keys) == ["interactions", "exchanges"] ? true : nil, "Fixture page receipt shape")
+        return PortalReceipt(pages: try XCTUnwrap(counts["interactions"], "Fixture returned its served sign-in form count"),
+                             exchanges: try XCTUnwrap(counts["exchanges"], "Fixture returned its native exchange count"))
     }
 
-    // Wait on the fixture's count of loaded Portal sign-in forms. This polls
-    // the host over HTTP only: on slow hosted runners, querying the loading
-    // system browser's accessibility tree has stalled it before Portal's page.
-    @MainActor private func awaitPortalPage(after previous: Int, seconds: TimeInterval) async throws -> Bool {
+    // Wait on the fixture's receipt until a Portal sign-in page has been served
+    // or, when allowed, the app has exchanged a code. This polls the host over
+    // HTTP only: on slow hosted runners, querying the loading system browser's
+    // accessibility tree has stalled it, and a full WebKit snapshot has timed out.
+    @MainActor private func awaitPortalReceipt(after previous: PortalReceipt, seconds: TimeInterval,
+                                               exchangeCounts: Bool = false) async throws -> String? {
         let deadline = Date().addingTimeInterval(seconds)
-        var observed = try await receivedPortalPages()
-        while observed == previous && Date() < deadline {
+        while true {
+            let observed = try await receivedPortalPages()
+            if exchangeCounts && observed.exchanges > previous.exchanges { return "portal-session-reused" }
+            if observed.pages > previous.pages { return "portal-page-served" }
+            if Date() >= deadline { return nil }
             try await Task.sleep(nanoseconds: 750_000_000)
-            observed = try await receivedPortalPages()
         }
-        return observed > previous
     }
 
     @MainActor private func receivedCredentialPosts(_ role: String) async throws -> Int {
@@ -672,7 +739,7 @@ final class AccountTests: XCTestCase {
         let before = try await receivedStartAttempts()
         _ = try XCTUnwrap(before == previous ? true : nil, "No unexpected native sign-in attempt")
         // A cold sign-in loads Portal's form. Count it before the browser opens.
-        let pagesBefore = try await warm ? 0 : receivedPortalPages()
+        let pagesBefore = try await receivedPortalPages()
         // This button is already hittable and uniquely identified by its label.
         // Use the element tap instead of acquiring a separate normalized-coordinate
         // hit point, where the hosted driver stopped during the cold admin flow.
@@ -699,16 +766,23 @@ final class AccountTests: XCTestCase {
         if warm {
             let reuse = "Continue as " + address
             let returned = app.buttons["Open my field planner"]
-            let reused = try await awaitBrowser {
+            // Portal may return straight to the app with a code. Then only the
+            // product needs inspecting; never query the closing sheet's WebKit tree.
+            var silentlyReused = false
+            let reused = try await awaitBrowser(pageServed: {
+                let gate = try await self.awaitPortalReceipt(after: pagesBefore, seconds: 120, exchangeCounts: true)
+                silentlyReused = gate == "portal-session-reused"
+                return gate
+            }) {
                 if returned.exists { return true }
-                if let web = self.inSheet(reuse, browserOnly: true) { web.buttons[reuse].tap() }
+                if !silentlyReused, let web = self.inSheet(reuse, browserOnly: true) { web.buttons[reuse].tap() }
                 return returned.exists
             }
             if !reused { browserFailureState() }
             XCTAssertTrue(reused, "Reused active Portal session without entering credentials")
         } else {
             let browserReady = try await awaitBrowser(pageServed: {
-                try await self.awaitPortalPage(after: pagesBefore, seconds: 120)
+                try await self.awaitPortalReceipt(after: pagesBefore, seconds: 120)
             }) { self.inSheet("Email address", browserOnly: true, readyForInput: true) != nil }
             if !browserReady { browserFailureState() }
             XCTAssertTrue(browserReady, "Portal login in system browser")
@@ -794,6 +868,7 @@ final class AccountTests: XCTestCase {
 
     @MainActor func testPortalSignInAndSystemCallback() async throws {
         continueAfterFailure = false
+        started = Date()
         let env = ProcessInfo.processInfo.environment
         for role in ["member", "admin"] {
             try await signIn(role, warm: false, factor: try XCTUnwrap(env["ONESA_FIXTURE_FACTOR"]))

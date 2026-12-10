@@ -65,22 +65,24 @@ class PortalWarmupTests(unittest.TestCase):
 
 
 class PageReceiptTests(unittest.TestCase):
-    def test_exact_bounded_count_is_accepted(self):
-        self.assertEqual(page_receipt_count(200, b'{"interactions": 0}'), 0)
-        self.assertEqual(page_receipt_count(200, b'{"interactions": 999}'), 999)
+    def test_exact_bounded_counts_are_accepted(self):
+        self.assertEqual(page_receipt_count(200, b'{"interactions": 0, "exchanges": 0}'), (0, 0))
+        self.assertEqual(page_receipt_count(200, b'{"exchanges": 999, "interactions": 7}'), (7, 999))
 
     def test_refused_malformed_or_widened_receipts_are_rejected(self):
         for status, body in [
-            (404, b'{"interactions": 0}'),
+            (404, b'{"interactions": 0, "exchanges": 0}'),
             (200, b""),
             (200, b"not json"),
-            (200, b"[0]"),
-            (200, b'{"interactions": -1}'),
-            (200, b'{"interactions": 1000}'),
-            (200, b'{"interactions": 1.0}'),
-            (200, b'{"interactions": true}'),
-            (200, b'{"interactions": "1"}'),
-            (200, b'{"interactions": 1, "uid": "private"}'),
+            (200, b"[0, 0]"),
+            (200, b'{"interactions": 0}'),
+            (200, b'{"exchanges": 0}'),
+            (200, b'{"interactions": -1, "exchanges": 0}'),
+            (200, b'{"interactions": 0, "exchanges": 1000}'),
+            (200, b'{"interactions": 1.0, "exchanges": 0}'),
+            (200, b'{"interactions": 0, "exchanges": true}'),
+            (200, b'{"interactions": "1", "exchanges": 0}'),
+            (200, b'{"interactions": 1, "exchanges": 0, "uid": "private"}'),
             (200, b"{}"),
         ]:
             with self.subTest(status=status, body=body):
