@@ -57,13 +57,28 @@ test duration, and fixed XCTest categories for failures that carry no assertion
 accessibility or idle timeouts, lost test manager, app not running).
 
 Even after the settle, a hosted runner has stalled single accessibility snapshots:
-XCTest reported "Timed out while evaluating UI query" about 70 seconds into a wait
-right after an app launch (the planner's first screen, and the administrator's cold
-account screen). In the account run the same wait then found the screen. Both UI
-tests therefore tolerate up to three such stalls per test. Each prints
-`ONESA_PLANNER_UI_QUERY_STALLED` or the `ui-query-stalled` checkpoint, and the
-interrupted wait gets back the time the stall took. Every wait must still observe
-its expected state, and every other XCTest issue fails the test as before.
+XCTest reported "Failed to get matching snapshots: Timed out while evaluating UI
+query." about 70 seconds into the planner's wait for its first screen, and failed
+the test at that line. Both UI tests therefore tolerate up to three such stalls per
+test. Each prints `ONESA_PLANNER_UI_QUERY_STALLED` or the `ui-query-stalled`
+checkpoint, and the interrupted wait gets back the time the stall took. Every wait
+must still observe its expected state, and every other XCTest issue fails the test
+as before. A local probe that froze the app confirmed XCTest's wording and that an
+unsuppressed stall ends the test at once, with its source line and without
+restarting the test runner.
+
+The administrator's cold account step has failed differently on hosted runners:
+about two seconds after its first fixture read began, xcodebuild restarted the test
+runner, with no account test source line and no tolerated stall. That is a runner
+exit, crash or kill, not a recorded stall. To tell these apart, the account test
+flushes each public line as it prints it and prints a fixed category for every
+XCTest issue (`ONESA_ACCOUNT_ISSUE role:state:kind:tolerated|recorded`). The
+diagnostics add `xctest_timeline`, the last sixteen fixed XCTest events with the
+checkpoint before each and XCTest's whole-second activity time. After any failed UI
+test, `ONESA_IOS_UI_CRASH_REPORTS` summarizes host crash reports written since the
+test began for the runner, app, browser, SpringBoard, test manager or accessibility
+processes. It keeps only allowlisted exception, signal and termination names, the
+integer code, fixed message categories and code symbols, never paths or messages.
 
 The Debug test build disables the compiler index store to keep disposable editor
 index records from exhausting runner storage. All source compilation and the
