@@ -44,6 +44,7 @@ def summarize(text):
         r"interrupted-visible|callback-unconfirmed-visible|invalid-account-visible|reconnect-visible|"
         r"issuer-form-context-visible|browser-text-field-visible|portal-loading-visible|portal-sign-in-visible|"
         r"portal-unavailable-visible|browser-trust-error-visible|browser-network-error-visible|"
+        r"portal-protocol-error-visible|portal-proxy-unavailable-visible|portal-redirect-rejected-visible|"
         r"session-rejected-visible|cancelled-visible|invalid-start-visible|network-failure-visible|timeout-failure-visible|tls-failure-visible|"
         r"app-webview-visible|browser-webview-visible|email-field-visible)(?=\r?$)", text, re.MULTILINE
     ):
@@ -67,11 +68,12 @@ def summarize(text):
     )
     if trust:
         result["fixture_trust_observations"] = [":".join(event) for event in list(dict.fromkeys(trust))[:12]]
-    code_limits = {"url": (-3000, -1), "posix": (1, 255), "osstatus": (-100000, -1), "other": (0, 0)}
+    code_limits = {"url": (-3000, -1), "posix": (1, 255), "osstatus": (-100000, -1),
+                   "cfnetwork": (-100000, 1000), "cocoa": (0, 99999), "cancellation": (0, 0), "other": (0, 0)}
     errors = []
     for role, state, source, domain, raw_code in re.findall(
         r"^ONESA_ACCOUNT_FIXTURE_ERROR (member|admin):(cold|warm):(primary|underlying):"
-        r"(url|posix|osstatus|other):(0|-?[1-9][0-9]{0,5})(?=\r?$)", text, re.MULTILINE,
+        r"(url|posix|osstatus|cfnetwork|cocoa|cancellation|other):(0|-?[1-9][0-9]{0,5})(?=\r?$)", text, re.MULTILINE,
     ):
         code = int(raw_code)
         low, high = code_limits[domain]

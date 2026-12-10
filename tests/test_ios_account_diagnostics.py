@@ -81,11 +81,19 @@ ONESA_ACCOUNT_FIXTURE_ERROR admin:warm:primary:url:-3001
 ONESA_ACCOUNT_FIXTURE_ERROR admin:warm:primary:posix:256
 ONESA_ACCOUNT_FIXTURE_ERROR admin:warm:primary:other:-1
 ONESA_ACCOUNT_FIXTURE_ERROR admin:warm:primary:url:-12 private-details
+ONESA_ACCOUNT_FIXTURE_ERROR admin:cold:primary:cancellation:0
+ONESA_ACCOUNT_FIXTURE_ERROR admin:cold:primary:cancellation:1
+ONESA_ACCOUNT_FIXTURE_ERROR admin:cold:underlying:cfnetwork:-1005
+ONESA_ACCOUNT_FIXTURE_ERROR admin:cold:underlying:cfnetwork:1001
+ONESA_ACCOUNT_FIXTURE_ERROR admin:cold:primary:cocoa:4864
+ONESA_ACCOUNT_FIXTURE_ERROR admin:cold:primary:cocoa:-1
 """)
         self.assertEqual(result["fixture_trust_observations"], ["member:cold:verified", "admin:warm:rejected"])
         self.assertEqual(result["fixture_error_codes"], [
             "member:cold:primary:url:-1022", "member:cold:underlying:osstatus:-9807",
             "admin:warm:primary:posix:61", "admin:warm:primary:other:0",
+            "admin:cold:primary:cancellation:0", "admin:cold:underlying:cfnetwork:-1005",
+            "admin:cold:primary:cocoa:4864",
         ])
         self.assertNotIn("private", json.dumps(result))
 
@@ -157,8 +165,10 @@ ONESA_ACCOUNT_STATE person@example.test:cold:app-foreground
                     self.assertEqual(read_service_start_failure(path), category)
 
     def test_portal_browser_diagnostics_publish_no_url_or_identity(self):
-        valid = {"version": 1, "tlsErrors": 1, "closedResponses": 0,
-                 "authorizeRequests": 1, "authorizeRedirects": 1,
+        valid = {"version": 2, "tlsErrors": 1, "closedResponses": 0,
+                 "authorizeRequests": 2, "authorizeRedirects": 1,
+                 "authorize2xx": 0, "authorize4xx": 0, "authorize5xx": 1, "authorizeOther": 0,
+                 "authorizeMaxSeconds": 21,
                  "signInPageRequests": 1, "signInPage200": 1,
                  "accountScriptRequests": 1, "accountScript200": 1,
                  "accountConfigRequests": 0, "accountConfig200": 0,
@@ -168,15 +178,20 @@ ONESA_ACCOUNT_STATE person@example.test:cold:app-foreground
             self.assertEqual(read_portal_browser_diagnostics(path), {"status": "not-recorded"})
             path.write_text(json.dumps(valid))
             self.assertEqual(read_portal_browser_diagnostics(path), {"status": "recorded", **valid})
+            legacy = {key: value for key, value in valid.items() if not key.startswith("authorize")
+                      or key in {"authorizeRequests", "authorizeRedirects"}} | {"version": 1}
             for value in (valid | {"url": "https://localhost/?code=private"},
-                          valid | {"authorizeRequests": True}, valid | {"interaction200": 1000}):
+                          valid | {"authorizeRequests": True}, valid | {"interaction200": 1000},
+                          valid | {"authorizeMaxSeconds": -1}, valid | {"version": 1}, legacy,
+                          {key: value for key, value in valid.items() if key != "authorize5xx"}):
                 path.write_text(json.dumps(value))
                 self.assertEqual(read_portal_browser_diagnostics(path), {"status": "invalid-diagnostics"})
 
     def test_existing_account_failure_flags_survive_sanitization(self):
         flags = ["interrupted-visible", "callback-unconfirmed-visible", "invalid-account-visible", "reconnect-visible",
                  "issuer-form-context-visible", "browser-text-field-visible", "portal-loading-visible", "portal-sign-in-visible",
-                 "portal-unavailable-visible", "browser-trust-error-visible", "browser-network-error-visible"]
+                 "portal-unavailable-visible", "browser-trust-error-visible", "browser-network-error-visible",
+                 "portal-protocol-error-visible", "portal-proxy-unavailable-visible", "portal-redirect-rejected-visible"]
         text = "\n".join(f"ONESA_ACCOUNT_STATE member:cold:{flag}" for flag in flags)
         result = summarize(text + "\nONESA_ACCOUNT_STATE member:cold:reconnect-visible private-account")
         self.assertEqual(result["observed_states"], [f"member:cold:{flag}" for flag in flags])

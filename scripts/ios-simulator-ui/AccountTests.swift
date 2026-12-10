@@ -51,11 +51,18 @@ private final class FixtureSessionDelegate: NSObject, URLSessionTaskDelegate, @u
     }
 }
 
-private func fixtureErrorCode(_ error: NSError) -> String {
+private let cfNetworkErrorDomain = kCFErrorDomainCFNetwork as String
+
+private func fixtureErrorCode(_ error: Error) -> String {
+    // Swift task cancellation is not a transport failure; name it separately.
+    if error is CancellationError { return "cancellation:0" }
+    let error = error as NSError
     switch error.domain {
     case NSURLErrorDomain where (-3000 ... -1).contains(error.code): return "url:\(error.code)"
     case NSPOSIXErrorDomain where (1 ... 255).contains(error.code): return "posix:\(error.code)"
     case NSOSStatusErrorDomain where (-100_000 ... -1).contains(error.code): return "osstatus:\(error.code)"
+    case cfNetworkErrorDomain where (-100_000 ... 1_000).contains(error.code): return "cfnetwork:\(error.code)"
+    case NSCocoaErrorDomain where (0 ... 99_999).contains(error.code): return "cocoa:\(error.code)"
     default: return "other:0"
     }
 }
@@ -186,6 +193,17 @@ final class AccountTests: XCTestCase {
         observed("portal-loading-visible", browserOwners.contains { $0.staticTexts["Please wait…"].exists })
         observed("portal-sign-in-visible", browserOwners.contains { $0.descendants(matching: .any)["Sign in to Onesa"].firstMatch.exists })
         observed("portal-unavailable-visible", browserOwners.contains { $0.staticTexts["Shared sign-in is being prepared"].exists })
+        // Fixed error texts from the Portal issuer and its API proxy, matched by
+        // presence only: a protocol rejection, a backend that did not answer in
+        // time, or a redirect the proxy refused to forward.
+        func browserText(_ text: String) -> Bool {
+            browserOwners.contains {
+                $0.staticTexts.matching(NSPredicate(format: "label CONTAINS %@", text)).firstMatch.exists
+            }
+        }
+        observed("portal-protocol-error-visible", browserText("Onesa sign-in could not be completed"))
+        observed("portal-proxy-unavailable-visible", browserText("Service temporarily unavailable"))
+        observed("portal-redirect-rejected-visible", browserText("Sign-in could not be completed"))
         observed("browser-trust-error-visible", browserOwners.contains {
             $0.staticTexts.matching(NSPredicate(format: "label CONTAINS[c] %@ OR label CONTAINS[c] %@",
                                               "connection is not private", "certificate for this server")).firstMatch.exists
@@ -405,12 +423,11 @@ final class AccountTests: XCTestCase {
             case .secureConnectionFailed, .serverCertificateHasBadDate, .serverCertificateUntrusted,
                  .serverCertificateHasUnknownRoot, .serverCertificateNotYetValid: category = "tls"
             case .cancelled, .userCancelledAuthentication: category = "cancelled"
-            default: category = "other"
+            default: category = error is CancellationError ? "cancelled" : "other"
             }
             print("ONESA_ACCOUNT_FIXTURE_TRANSPORT \(scenario):\(category)")
-            let failure = error as NSError
-            print("ONESA_ACCOUNT_FIXTURE_ERROR \(scenario):primary:\(fixtureErrorCode(failure))")
-            if let cause = failure.userInfo[NSUnderlyingErrorKey] as? NSError {
+            print("ONESA_ACCOUNT_FIXTURE_ERROR \(scenario):primary:\(fixtureErrorCode(error))")
+            if let cause = (error as NSError).userInfo[NSUnderlyingErrorKey] as? NSError {
                 print("ONESA_ACCOUNT_FIXTURE_ERROR \(scenario):underlying:\(fixtureErrorCode(cause))")
             }
             throw error

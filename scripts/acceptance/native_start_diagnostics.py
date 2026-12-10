@@ -35,14 +35,19 @@ def read_start_diagnostics(path):
 
 
 def read_portal_browser_diagnostics(path):
-    """Only fixed stages from the disposable Portal browser may leave their receipt."""
+    """Only fixed stages from the disposable Portal browser may leave their receipt.
+
+    Authorize responses that do not redirect are split by status class, and the
+    slowest authorize answer is kept in whole seconds (at most 999).
+    """
     keys = {"tlsErrors", "closedResponses", "authorizeRequests", "authorizeRedirects",
+            "authorize2xx", "authorize4xx", "authorize5xx", "authorizeOther", "authorizeMaxSeconds",
             "signInPageRequests", "signInPage200", "accountScriptRequests", "accountScript200",
             "accountConfigRequests", "accountConfig200", "interactionRequests", "interaction200"}
-    return _read_transport_counters(path, keys)
+    return _read_transport_counters(path, keys, version=2)
 
 
-def _read_transport_counters(path, keys):
+def _read_transport_counters(path, keys, version=1):
     try:
         with Path(path).open("rb") as source:
             raw = source.read(1025)
@@ -50,7 +55,7 @@ def _read_transport_counters(path, keys):
             raise ValueError("oversized")
         value = json.loads(raw)
         if (not isinstance(value, dict) or set(value) != keys | {"version"}
-                or type(value["version"]) is not int or value["version"] != 1
+                or type(value["version"]) is not int or value["version"] != version
                 or any(type(value[key]) is not int or not 0 <= value[key] <= 999 for key in keys)):
             raise ValueError("shape")
         return {"status": "recorded", **value}

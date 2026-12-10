@@ -54,6 +54,22 @@ Portal's iOS browser origin uses `localhost`. The local fixture serves it on
 both `127.0.0.1` and `::1`, and the host verifies the IPv6 listener with the
 generated CA and `localhost` hostname before the simulator starts.
 
+On hosted macOS runners the first identity request of a run has failed to
+redirect while every later one succeeded, leaving the installed browser on an
+error page. Before the simulator starts, the host therefore requests Portal's
+public key set through the same TLS proxy, Portal API route, rate-limit write
+and OIDC provider. It retries at most twice and fails early with a fixed
+message if Portal cannot answer. Only per-attempt status codes and whole
+seconds are printed. This touches no authorize, interaction, credential or
+native start counter, so every installed-app assertion is unchanged.
+
+The Portal browser receipt splits authorize answers that are not redirects into
+2xx, 4xx, 5xx and other status classes, and keeps the slowest authorize answer in
+whole seconds. On failure, the account suite also reports whether the browser
+shows Portal's fixed protocol-error text, the proxy's unavailable text or its
+rejected-redirect text. Swift task cancellation, CFNetwork and Cocoa errors from
+the XCTest receipt client get their own bounded error domains instead of `other`.
+
 The harness checks SpringBoard's localhost sign-in alert before and after each
 browser accessibility lookup. Once the alert appears, it gives the exact enabled,
 hittable Continue control ten seconds to become actionable. Each tap uses that
