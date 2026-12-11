@@ -42,6 +42,7 @@ import {
 } from "./consoleText";
 import SiteFooter from "./SiteFooter";
 import BrandLockup from "./BrandLockup";
+import ProductShot from "./ProductShot";
 import type {
   Aircraft,
   Mission,
@@ -630,10 +631,12 @@ function App() {
             <br />
             Beyond roads.
           </h1>
-          <p>
-            Chart the route, rehearse the flight and learn from every landing,
-            all in a virtual sky.
-          </p>
+          <p>Chart it, rehearse it, learn from it.</p>
+          <ProductShot
+            name="hero"
+            className="login-shot"
+            alt="Onesa Drone dashboard on synthetic data: one virtual flight in progress above the illustrative 3D campus."
+          />
           <div className="login-orbit" aria-hidden="true">
             ✧
           </div>
@@ -1091,7 +1094,7 @@ function App() {
               </h1>
               <p>
                 {page === "Dashboard"
-                  ? "Every mission and every aircraft, in one calm view."
+                  ? "Every mission and aircraft, in one view."
                   : subtitles[page]}
               </p>
             </div>
@@ -1151,7 +1154,7 @@ function App() {
                 >
                   <div>
                     <h2 id="getting-started-title">
-                      Your first simulated delivery is three steps away
+                      Your first simulated delivery
                     </h2>
                     <p>
                       Three steps take a virtual parcel from request to
@@ -3198,29 +3201,29 @@ function Tracking({ token }: { token: string }) {
   );
 }
 const subtitles: Record<string, string> = {
-  Aircraft: "Build your illustrative fleet and see which aircraft are free for the next mission.",
-  "Fleet health": "Check simulated readiness and battery reserves before the next mission leaves.",
-  Maintenance: "Log every inspection and keep the evidence close at hand.",
-  "Mission control": "Plan, check and authorize each virtual delivery, then follow it to touchdown.",
+  Aircraft: "Build your illustrative fleet. See what's free.",
+  "Fleet health": "Simulated batteries and readiness, checked before launch.",
+  Maintenance: "Log every inspection. Keep the evidence close.",
+  "Mission control": "Plan, authorize and follow each virtual delivery.",
   "Delivery management":
-    "Turn package requests into simulated deliveries and see how each one ends.",
+    "From package request to simulated drop-off.",
   "Route planning":
-    "Find a clear line through the virtual sky, within the limits you set.",
-  "Flight plans": "Read controller plan files safely. Nothing here sends a command.",
+    "A clear line through the virtual sky.",
+  "Flight plans": "Read plan files. Nothing here sends commands.",
   "Live telemetry":
-    "Watch simulated flights unfold and look back through every recorded mission.",
+    "Watch simulated flights unfold, then look back.",
   "3D simulator":
-    "Step into a procedural campus and replay any saved virtual flight.",
+    "Replay any virtual flight in a 3D campus.",
   "Digital twins":
-    "Each illustrative aircraft and its simulated state, side by side.",
-  Scenarios: "Rehearse what can go wrong, so your team knows what to do.",
-  "AI assistant": "Ask about your operations in plain language. It reads, never acts.",
-  Analytics: "See what your simulated missions add up to, then export the report.",
+    "Each illustrative aircraft, mirrored in simulation.",
+  Scenarios: "Rehearse what can go wrong.",
+  "AI assistant": "Ask in plain words. It reads, never acts.",
+  Analytics: "What your simulated missions add up to.",
   Cybersecurity: "Every boundary, audit record and incident, in plain sight.",
   "Infrastructure monitor":
-    "Real service health, with the limits of the evidence stated plainly.",
+    "Real service health, with its evidence limits.",
   Administration:
-    "Decide who can do what, and set the units and report language your team works in.",
+    "Decide who does what. Set units and language.",
 };
 createRoot(document.getElementById("root")!).render(
   location.pathname.startsWith("/track/") ? (

@@ -115,7 +115,7 @@ for (const width of [375, 1440]) {
     const unexpected = await workspace(page, () => state);
     await page.goto("/");
     const guide = page.getByRole("region", {
-      name: "Your first simulated delivery is three steps away",
+      name: "Your first simulated delivery",
     });
     await expect(guide).toBeVisible();
     const steps = guide.getByRole("listitem");
@@ -190,7 +190,7 @@ test("viewers learn who can act instead of meeting a dead end", async ({ page })
   await workspace(page, () => ({ ...empty(), missions: [mission("planned")] }), "viewer");
   await page.goto("/");
   await expect(
-    page.getByRole("region", { name: "Your first simulated delivery is three steps away" }),
+    page.getByRole("region", { name: "Your first simulated delivery" }),
   ).toHaveCount(0);
   await page.getByRole("button", { name: "Mission control", exact: true }).click();
   await expect(page.locator(".next-step")).toContainText("An operator can take this step.");

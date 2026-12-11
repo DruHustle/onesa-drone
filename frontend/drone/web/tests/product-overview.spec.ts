@@ -32,6 +32,15 @@ test("the public overview leads with sign-in and stays accessible on a phone", a
   expect(signIn!.height).toBeGreaterThanOrEqual(44);
   await expect(page.getByRole("link", { name: "Privacy" })).toHaveAttribute("href", "https://onesa.eu/en/privacy");
   expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
+  // Visual first: every product screen is described, sized and actually loads.
+  const shots = page.locator("main img");
+  await expect(shots).toHaveCount(5);
+  for (const shot of await shots.all()) {
+    await shot.scrollIntoViewIfNeeded();
+    await expect(shot).toHaveAttribute("alt", /simulat|synthetic|illustrative/i);
+    await expect.poll(() => shot.evaluate((img: HTMLImageElement) => img.complete && img.naturalWidth > 0)).toBe(true);
+  }
+  expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
   for (const colorScheme of ["light", "dark"] as const) {
     await page.emulateMedia({ colorScheme, reducedMotion: "reduce" });
     expect(
