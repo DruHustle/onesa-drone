@@ -49,3 +49,19 @@ test("the public overview leads with sign-in and stays accessible on a phone", a
     await page.screenshot({ path: test.info().outputPath(`overview-${colorScheme}-390.png`), fullPage: true });
   }
 });
+
+for (const [width, height] of [[375, 812], [320, 812]] as const) {
+  test(`the whole sign-in form fits the first view at ${width}x${height}`, async ({ page }) => {
+    await page.setViewportSize({ width, height });
+    await page.goto("/console");
+    await expect(page.getByRole("heading", { name: "Sign in to your workspace" })).toBeVisible();
+    for (const colorScheme of ["light", "dark"] as const) {
+      await page.emulateMedia({ colorScheme });
+      const button = await page.getByRole("button", { name: /^Sign in/ }).boundingBox();
+      expect(button!.y + button!.height).toBeLessThanOrEqual(height);
+      // Nothing is hidden to make it fit: the honesty line stays on screen.
+      await expect(page.getByText("UNDER DEVELOPMENT · SIMULATION ONLY")).toBeInViewport();
+      expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
+    }
+  });
+}
