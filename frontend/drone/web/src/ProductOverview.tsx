@@ -46,8 +46,8 @@ export default function ProductOverview() {
           <BrandLockup />
         </span>
         <p className="eyebrow">AERIAL LOGISTICS · SIMULATION ONLY</p>
-        <h1>Onesa Drone</h1>
-        <p>Plan missions, manage a simulated fleet and review delivery operations.</p>
+        <h1>Where deliveries learn to fly.</h1>
+        <p>Plan missions, ready a simulated fleet and replay every delivery, start to finish.</p>
         <p>Flight, routes and telemetry in this product are simulated.</p>
         <nav aria-label="Onesa Drone account">
           <a className="overview-action overview-primary" href="/console">Sign in</a>
@@ -58,7 +58,7 @@ export default function ProductOverview() {
         </div>
       </header>
       <section aria-labelledby="drone-features">
-        <h2 id="drone-features">Drone features</h2>
+        <h2 id="drone-features">From first plan to final landing</h2>
         <ul className="drone-overview-features">
           {features.map(feature => (
             <li key={feature.id}>

@@ -8,7 +8,7 @@ test("anonymous visitors can explore synthetic examples without an API", async (
     return route.abort();
   });
   await page.goto("/explore");
-  await expect(page.getByRole("heading", { name: "Onesa Drone", exact: true })).toBeVisible();
+  await expect(page.getByRole("heading", { level: 1, name: "Where deliveries learn to fly." })).toBeVisible();
   await page.getByText("Synthetic example", { exact: true }).first().click();
   await expect(page.getByText(/Demo aircraft D-14/)).toBeVisible();
   await expect(page.getByRole("link", { name: "Create an Onesa account" })).toHaveAttribute(

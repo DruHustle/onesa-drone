@@ -631,8 +631,8 @@ function App() {
             Beyond roads.
           </h1>
           <p>
-            Mission simulation, fleet intelligence and delivery orchestration in
-            one operational workspace.
+            Chart the route, rehearse the flight and learn from every landing,
+            all in a virtual sky.
           </p>
           <div className="login-orbit" aria-hidden="true">
             ✧
@@ -1091,7 +1091,7 @@ function App() {
               </h1>
               <p>
                 {page === "Dashboard"
-                  ? "A clear view of your aerial logistics operations."
+                  ? "Every mission and every aircraft, in one calm view."
                   : subtitles[page]}
               </p>
             </div>
@@ -1151,7 +1151,7 @@ function App() {
                 >
                   <div>
                     <h2 id="getting-started-title">
-                      Run your first simulated delivery
+                      Your first simulated delivery is three steps away
                     </h2>
                     <p>
                       Three steps take a virtual parcel from request to
@@ -2093,7 +2093,7 @@ function App() {
           {page === "AI assistant" && (
             <section className="assistant">
               <div className="assistant-symbol">✧</div>
-              <h2>Understand your operations.</h2>
+              <h2>Your operations, explained.</h2>
               <p>
                 Ask about mission plans, fleet condition or failed simulations.
                 The assistant has read-only, tenant-filtered context.
@@ -3151,9 +3151,9 @@ function Tracking({ token }: { token: string }) {
       ) : (
         <>
           <h1>
-            Your virtual delivery,
+            Follow your parcel's
             <br />
-            at a glance.
+            virtual journey.
           </h1>
           {error === "unavailable" && (
             <div className="notice notice-error" role="alert">
@@ -3198,29 +3198,29 @@ function Tracking({ token }: { token: string }) {
   );
 }
 const subtitles: Record<string, string> = {
-  Aircraft: "Manage illustrative aircraft configurations and availability.",
-  "Fleet health": "Inspect simulated readiness and energy reserves.",
-  Maintenance: "Record inspections and review maintenance evidence.",
-  "Mission control": "Plan, validate, authorize and follow virtual deliveries.",
+  Aircraft: "Build your illustrative fleet and see which aircraft are free for the next mission.",
+  "Fleet health": "Check simulated readiness and battery reserves before the next mission leaves.",
+  Maintenance: "Log every inspection and keep the evidence close at hand.",
+  "Mission control": "Plan, check and authorize each virtual delivery, then follow it to touchdown.",
   "Delivery management":
-    "Coordinate package requests and simulated delivery outcomes.",
+    "Turn package requests into simulated deliveries and see how each one ends.",
   "Route planning":
-    "Deterministic routing within explicit virtual constraints.",
-  "Flight plans": "Inspect controller plan files in a command-free workspace.",
+    "Find a clear line through the virtual sky, within the limits you set.",
+  "Flight plans": "Read controller plan files safely. Nothing here sends a command.",
   "Live telemetry":
-    "Trace simulation observations and recorded mission history.",
+    "Watch simulated flights unfold and look back through every recorded mission.",
   "3D simulator":
-    "Explore a procedural campus and replay persisted virtual flights.",
+    "Step into a procedural campus and replay any saved virtual flight.",
   "Digital twins":
-    "Inspect illustrative aircraft and their simulated operational state.",
-  Scenarios: "Exercise deterministic failures and operator recovery.",
-  "AI assistant": "Read-only operational explanations with bounded context.",
-  Analytics: "Explore persisted outcomes and export a simulation report.",
-  Cybersecurity: "Inspect enforced boundaries, audit records and incidents.",
+    "Each illustrative aircraft and its simulated state, side by side.",
+  Scenarios: "Rehearse what can go wrong, so your team knows what to do.",
+  "AI assistant": "Ask about your operations in plain language. It reads, never acts.",
+  Analytics: "See what your simulated missions add up to, then export the report.",
+  Cybersecurity: "Every boundary, audit record and incident, in plain sight.",
   "Infrastructure monitor":
-    "Actual service observations with explicit evidence limits.",
+    "Real service health, with the limits of the evidence stated plainly.",
   Administration:
-    "Manage scoped access and international operating preferences.",
+    "Decide who can do what, and set the units and report language your team works in.",
 };
 createRoot(document.getElementById("root")!).render(
   location.pathname.startsWith("/track/") ? (

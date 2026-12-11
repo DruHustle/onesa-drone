@@ -19,7 +19,7 @@ export default function MobileDownloads({
   if (hideWhenUnavailable && !available) return null;
   return (
     <section className="mobile-downloads" aria-label="Onesa Drone mobile downloads">
-      <strong>Onesa Drone mobile app</strong>
+      <strong>Take the planner into the field</strong>
       <ul>
         {(["ios", "android"] as const).map((platform) => {
           const label = platform === "ios" ? "iOS" : "Android";
