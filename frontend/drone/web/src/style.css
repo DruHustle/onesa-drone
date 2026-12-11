@@ -1225,7 +1225,9 @@ dialog > .actions {
   line-height: 1.05;
   letter-spacing: -1px;
 }
-.drone-overview-hero > p:not(.eyebrow) {
+.drone-overview-hero .hero-copy > p:not(.eyebrow) {
+  margin-block-start: 1rem;
+  font-size: 1.125rem;
   max-width: 34rem;
   color: #d3e4e1;
 }
@@ -1235,6 +1237,42 @@ dialog > .actions {
 }
 .drone-overview-hero nav {
   margin-block-start: 1.75rem;
+}
+/* Visual first: a real console screen beside the headline, stacked below the actions on
+   narrow screens so sign-in stays in the first view. */
+.drone-overview-hero {
+  display: grid;
+  gap: clamp(1.75rem, 4vw, 3rem);
+  align-items: center;
+}
+@media (min-width: 60rem) {
+  .drone-overview-hero {
+    grid-template-columns: minmax(0, 0.9fr) minmax(0, 1.1fr);
+  }
+  .drone-overview-hero h1 {
+    font-size: clamp(2.75rem, 4.4vw, 3.75rem);
+  }
+}
+.hero-shot {
+  margin: 0;
+}
+.hero-shot img,
+.login-shot img,
+.drone-overview-features img {
+  display: block;
+  width: 100%;
+  height: auto;
+}
+.hero-shot img,
+.login-shot img {
+  border: 1px solid rgb(237 245 242 / 0.22);
+  border-radius: var(--onesa-radius);
+  box-shadow: 0 1.5rem 3.5rem rgb(0 0 0 / 0.35);
+}
+.hero-shot figcaption {
+  margin-block-start: 0.75rem;
+  font-size: 13px;
+  color: #d3e4e1;
 }
 .drone-overview-hero .login-orbit {
   font-size: clamp(14rem, 40vw, 26rem);
@@ -1294,6 +1332,7 @@ dialog > .actions {
   display: flex;
   flex-direction: column;
   align-items: flex-start;
+  overflow: hidden;
   padding: 1rem;
   border: 1px solid var(--onesa-border);
   border-radius: var(--onesa-radius);
@@ -1301,6 +1340,15 @@ dialog > .actions {
 }
 .drone-overview-features details {
   margin-block-start: auto;
+}
+.drone-overview-features picture {
+  display: block;
+  align-self: stretch;
+  margin: -1rem -1rem 0.75rem;
+  border-block-end: 1px solid var(--onesa-border);
+}
+.drone-overview-features h3 {
+  margin-block-end: 0.25rem;
 }
 .drone-overview-features summary {
   min-height: 2.75rem;
@@ -1357,6 +1405,21 @@ dialog > .actions {
   color: #2f5c61;
   transform: rotate(14deg);
   opacity: 0.4;
+}
+/* Sign-in shows the product beside the form only where there is room for both. */
+.login-shot {
+  display: none;
+}
+@media (min-width: 851px) and (min-height: 761px) {
+  .login-visual .wordmark {
+    margin-bottom: 64px;
+  }
+  .login-shot {
+    display: block;
+    position: relative;
+    z-index: 1;
+    max-width: 28rem;
+  }
 }
 .login-form {
   max-width: 480px;
