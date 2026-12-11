@@ -72,6 +72,20 @@ a restricted no-login role; provision login secrets externally and test grants.
 Use HTTPS and `COOKIE_SECURE=true`; remote database TLS must verify the provider CA.
 The application refuses hosted SQLite or insecure hosted session configuration.
 
+## Per-client limits and source identity behind the tunnel
+
+The host's Cloudflare tunnel reaches the API through the loopback port, so every
+request arrives from one local peer. Without configuration all callers share that
+peer's request and sign-in budgets. Set `DRONE_TRUSTED_PROXY_IPS` to the exact
+gateway address of the Compose ingress network; only that peer may name the
+caller through `CF-Connecting-IP`, which Cloudflare overwrites at the edge. Any
+other peer, a list or an unparseable value keeps the direct peer. Requests that
+Vercel forwards are keyed by Vercel's egress address, not the browser.
+
+Images record their source commit in `DRONE_SOURCE_COMMIT`, and
+`GET /api/v1/version` returns it (or `unknown` for an unqualified build), so the
+serving revision can be compared with the release record without host access.
+
 ## Staging and promotion
 
 Use independent dev → staging → main PRs. Hosted Actions have no runtime secrets or

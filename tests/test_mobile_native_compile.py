@@ -76,8 +76,11 @@ class NativeOutputTests(unittest.TestCase):
         )
         self.assertIsNotNone(match)
         script = "\n".join(line[10:] for line in match.group(1).splitlines())
-        mobile = self.root / "mobile"
+        mobile = self.root / "frontend/drone/mobile"
         (mobile / "android").mkdir(parents=True)
+        bootstrap = self.root / "scripts/mobile_release/android-gradle.sh"
+        bootstrap.parent.mkdir(parents=True)
+        bootstrap.write_text('#!/bin/bash\nset -euo pipefail\ntest "$1" = android/gradlew\nexec bash "$@"\n')
         tools = self.root / "tools"
         tools.mkdir()
         sleep = tools / "sleep"
@@ -116,7 +119,226 @@ exit 99
                 self.assertEqual(result.returncode, status, result.stdout + result.stderr)
                 self.assertEqual(int((output / "attempt-count").read_text()), attempts)
 
-    def android(self, *, machine=183, extra=None):
+    def test_locked_react_native_kotlin_plugin_uses_the_versioned_implementation(self):
+        wrapper = (native.ROOT / "scripts/mobile_release/android-gradle.sh").read_text()
+        init = wrapper.split("<<'GRADLE'\n", 1)[1].split("\nGRADLE", 1)[0]
+        scope = "if (!settings.settingsDir.toPath().endsWith('node_modules/@react-native/gradle-plugin')) {\n        return\n    }"
+        strategy = "settings.pluginManagement.resolutionStrategy.eachPlugin"
+        self.assertLess(init.index(scope), init.index(strategy))
+        self.assertLess(init.index("System.getenv('ONESA_DRONE_KOTLIN_MARKER_RETRY') == '1'"),
+                        init.index(strategy))
+        self.assertRegex(init, r"if \(requested\.id\.id == 'org\.jetbrains\.kotlin\.jvm' && "
+                               r"requested\.version == '2\.2\.0'\) \{\s*"
+                               r"useModule\('org\.jetbrains\.kotlin:kotlin-gradle-plugin:2\.2\.0'\)\s*\}")
+
+    def test_gradle_retries_only_the_locked_included_build_marker_error(self):
+        wrapper = native.ROOT / "scripts/mobile_release/android-gradle.sh"
+        tools = self.root / "tools"
+        tools.mkdir()
+        curl = tools / "curl"
+        curl.write_text('#!/bin/bash\nwhile [[ "$1" != --output ]]; do shift; done\ntouch "$2"\n')
+        shasum = tools / "shasum"
+        fingerprints = re.findall(r"\b[0-9a-f]{64}\b", wrapper.read_text())
+        self.assertEqual(len(fingerprints), 4)
+        shasum.write_text(f"""#!/bin/bash
+case "$3" in
+  *foojay-resolver-convention.gradle.plugin-1.0.0.pom) echo {fingerprints[0]};;
+  *.pom) echo {fingerprints[1]};;
+  *.module) echo {fingerprints[2]};;
+  *.jar) echo {fingerprints[3]};;
+esac
+""")
+        gradle = tools / "gradle"
+        gradle.write_text("""#!/bin/bash
+printf '%s\n' "$ONESA_DRONE_KOTLIN_MARKER_RETRY" >> "$RUNNER_TEMP/attempts"
+printf '%s\n' "$*" >> "$RUNNER_TEMP/arguments"
+if [[ "$ONESA_DRONE_KOTLIN_MARKER_RETRY" == 1 ]]; then
+  retries=$(grep -c '^1$' "$RUNNER_TEMP/attempts")
+  if [[ "$SCENARIO" == unresolved && "$retries" -lt "$RECOVER_AT" ]]; then
+    echo "/node_modules/@react-native/gradle-plugin/build.gradle.kts"
+    echo "could not resolve plugin artifact 'org.jetbrains.kotlin:kotlin-gradle-plugin:2.2.0'"
+    exit 9
+  fi
+  exit "$RETRY_STATUS"
+fi
+case "$SCENARIO" in
+  success) exit 0 ;;
+  marker|unresolved)
+    echo "/node_modules/@react-native/gradle-plugin/build.gradle.kts"
+    echo "could not resolve plugin artifact 'org.jetbrains.kotlin.jvm:org.jetbrains.kotlin.jvm.gradle.plugin:2.2.0'"
+    exit 8 ;;
+  other) echo "Compilation failed"; exit 7 ;;
+esac
+""")
+        for tool in (curl, shasum, gradle):
+            tool.chmod(0o755)
+        network = ("-Dorg.gradle.internal.network.retry.max.attempts=6",
+                   "-Dorg.gradle.internal.network.retry.initial.backOff=2000")
+        for index, (scenario, retry_status, recover_at, expected_status, attempts) in enumerate((
+            ("success", 0, 0, 0, ["0"]), ("marker", 0, 0, 0, ["0", "1"]),
+            ("marker", 9, 0, 9, ["0", "1"]), ("other", 0, 0, 7, ["0"]),
+            # The repositories recover during the bounded retries.
+            ("unresolved", 0, 2, 0, ["0", "1", "1"]),
+            # Persistent refusal: three paused retries, the last with a cause chain.
+            ("unresolved", 0, 99, 9, ["0", "1", "1", "1"]),
+        )):
+            with self.subTest(scenario=scenario, retry_status=retry_status, recover_at=recover_at):
+                output = self.root / str(index)
+                output.mkdir()
+                result = subprocess.run(
+                    ["bash", wrapper, gradle, "assembleDebug"],
+                    env={**os.environ, "PATH": str(tools) + os.pathsep + os.environ["PATH"],
+                         "RUNNER_TEMP": str(output), "SCENARIO": scenario, "RETRY_STATUS": str(retry_status),
+                         "RECOVER_AT": str(recover_at), "ONESA_DRONE_KOTLIN_RETRY_DELAYS": "0 0 0"},
+                    capture_output=True, text=True, timeout=10,
+                )
+                self.assertEqual(result.returncode, expected_status, result.stdout + result.stderr)
+                self.assertEqual((output / "attempts").read_text().splitlines(), attempts)
+                calls = (output / "arguments").read_text().splitlines()
+                for call in calls:
+                    self.assertTrue(all(setting in call.split() for setting in network), call)
+                    self.assertTrue(call.endswith("assembleDebug"), call)
+                stacktraces = [call for call in calls if "--stacktrace" in call.split()]
+                self.assertEqual(stacktraces, calls[3:] if len(calls) == 4 else [])
+                # Only retries refresh Gradle's cached missing-module results,
+                # each after printing the repositories' bare HTTP status codes.
+                refreshed = [call for call in calls if "--refresh-dependencies" in call.split()]
+                self.assertEqual(refreshed, calls[1:])
+                probes = re.findall(r"^Kotlin plugin repository HTTP status: Maven Central marker (\d{3}), "
+                                    r"implementation (\d{3}); Gradle Plugin Portal implementation (\d{3})\.$",
+                                    result.stdout, re.MULTILINE)
+                self.assertEqual(probes, [("000", "000", "000")] * (len(calls) - 1))
+
+    def test_maven_central_mirror_is_scoped_to_central_and_off_by_default(self):
+        wrapper = (native.ROOT / "scripts/mobile_release/android-gradle.sh").read_text()
+        init = wrapper.split("<<'GRADLE'\n", 1)[1].split("\nGRADLE", 1)[0]
+        guard = "if (System.getenv('ONESA_DRONE_MAVEN_CENTRAL_MIRROR') == '1') {"
+        self.assertEqual(init.count(guard), 1)
+        # The pinned Foojay repository is registered first, so it still answers first.
+        self.assertLess(init.index("name = 'OnesaDronePinnedFoojay'"), init.index(guard))
+        block = init.split(guard, 1)[1]
+        self.assertIn("new URI('https://maven-central.storage-download.googleapis.com/maven2/')", block)
+        self.assertIn("url.scheme == 'https' && url.host in ['repo.maven.apache.org', 'repo1.maven.org']", block)
+        self.assertIn("url.path.replaceAll('/+$', '') == '/maven2'", block)
+        self.assertIn("def plugins = settings.pluginManagement.repositories", block)
+        for container in ("settings.buildscript.repositories", "plugins",
+                          "settings.dependencyResolutionManagement.repositories",
+                          "project.buildscript.repositories", "project.repositories"):
+            self.assertIn(f"useMirror({container})", block)
+        # The Plugin Portal redirects what it does not host to Maven Central, so the
+        # mirror precedes it; the implicit portal stays only for settings without
+        # plugin repositories of their own.
+        self.assertRegex(block, r"plugins\.maven \{\s*name = 'OnesaDroneMavenCentralMirror'\s*url = mirror\s*\}\s*"
+                                r"def portal = plugins\.gradlePluginPortal\(\)\s*"
+                                r"plugins\.whenObjectAdded \{ repository ->\s*"
+                                r"if \(!repository\.is\(portal\)\) \{\s*plugins\.remove\(portal\)\s*\}\s*\}")
+        self.assertEqual(init.count("maven-central.storage-download.googleapis.com"), 1)
+
+    def test_maven_central_refusal_switches_to_the_mirror(self):
+        wrapper = native.ROOT / "scripts/mobile_release/android-gradle.sh"
+        tools = self.root / "tools"
+        tools.mkdir()
+        fingerprints = re.findall(r"\b[0-9a-f]{64}\b", wrapper.read_text())
+        (tools / "shasum").write_text("#!/bin/bash\n" + "\n".join(
+            f'[[ "$3" == *{suffix} ]] && {{ echo {digest}; exit 0; }}' for suffix, digest in zip(
+                ("convention.gradle.plugin-1.0.0.pom", "foojay-resolver-1.0.0.pom",
+                 ".module", ".jar"), fingerprints)) + "\n")
+        # Answers Maven Central with the status in central-status, everything else with 200.
+        (tools / "curl").write_text("""#!/bin/bash
+url=${@: -1}; out=; write=
+while (($#)); do
+  case "$1" in --output) out=$2; shift ;; --write-out) write=1; shift ;; esac
+  shift
+done
+[[ -n "$out" ]] && touch "$out"
+if [[ -n "$write" ]]; then
+  if [[ "$url" == https://repo.maven.apache.org/* ]]; then cat "$RUNNER_TEMP/central-status"; else printf 200; fi
+fi
+""")
+        (tools / "gradle").write_text("""#!/bin/bash
+printf '%s\n' "${ONESA_DRONE_MAVEN_CENTRAL_MIRROR:-unset}" >> "$RUNNER_TEMP/mirror"
+attempt=$(wc -l < "$RUNNER_TEMP/mirror")
+if [[ -n "$REFUSE_AFTER" && "$attempt" -ge "$REFUSE_AFTER" ]]; then printf 429 > "$RUNNER_TEMP/central-status"; fi
+if [[ "$ONESA_DRONE_MAVEN_CENTRAL_MIRROR" == 1 ]]; then exit 0; fi
+case "$FAILURE" in
+  plugin)
+    echo "/node_modules/@react-native/gradle-plugin/build.gradle.kts"
+    echo "could not resolve plugin artifact 'org.jetbrains.kotlin.jvm:org.jetbrains.kotlin.jvm.gradle.plugin:2.2.0'" ;;
+  central)
+    echo "> Could not GET 'https://repo.maven.apache.org/maven2/com/example/lib/1.0/lib-1.0.pom'. Received status code 429 from server: Too Many Requests" ;;
+  compile) echo "Compilation failed" ;;
+esac
+exit 8
+""")
+        for tool in ("shasum", "curl", "gradle"):
+            (tools / tool).chmod(0o755)
+        for index, (initial, refuse_after, failure, preset, status, mirror, notices) in enumerate((
+            # Central refuses before the first attempt: every attempt uses the mirror.
+            ("429", "", "plugin", "", 0, ["1"], 1),
+            ("503", "", "plugin", "", 0, ["1"], 1),
+            # Central answers, or gives no answer at all: keep Central.
+            ("200", "", "compile", "", 8, ["unset"], 0),
+            ("000", "", "compile", "", 8, ["unset"], 0),
+            # Central starts refusing during the first attempt: the retry uses the mirror.
+            ("200", "1", "plugin", "", 0, ["unset", "1"], 1),
+            # A Central refusal for any artifact is retried through the mirror.
+            ("200", "1", "central", "", 0, ["unset", "1"], 1),
+            # Gradle saw Central refuse even though a single probe still gets 200.
+            ("200", "", "central", "", 0, ["unset", "1"], 1),
+            # Central keeps answering 200, so retries stay on Central and fail.
+            ("200", "", "plugin", "", 8, ["unset", "unset", "unset"], 0),
+            # An operator preset uses the mirror without probing.
+            ("200", "", "compile", "1", 0, ["1"], 0),
+        )):
+            with self.subTest(initial=initial, refuse_after=refuse_after, failure=failure, preset=preset):
+                output = self.root / f"mirror-{index}"
+                output.mkdir()
+                (output / "central-status").write_text(initial)
+                env = {**os.environ, "PATH": str(tools) + os.pathsep + os.environ["PATH"],
+                       "RUNNER_TEMP": str(output), "FAILURE": failure, "REFUSE_AFTER": refuse_after,
+                       "ONESA_DRONE_KOTLIN_RETRY_DELAYS": "0 0"}
+                env.pop("ONESA_DRONE_MAVEN_CENTRAL_MIRROR", None)
+                if preset:
+                    env["ONESA_DRONE_MAVEN_CENTRAL_MIRROR"] = preset
+                result = subprocess.run(["bash", wrapper, tools / "gradle", "assembleDebug"], env=env,
+                                        capture_output=True, text=True, timeout=10)
+                self.assertEqual(result.returncode, status, result.stdout + result.stderr)
+                self.assertEqual((output / "mirror").read_text().splitlines(), mirror)
+                self.assertEqual(result.stdout.count("Maven Central refused this runner"), notices)
+                if notices:
+                    self.assertRegex(result.stdout, r"Maven Central refused this runner \((HTTP (429|503)|Gradle "
+                                                    r"received a refusal status)\); resolving Maven Central "
+                                                    r"coordinates from Google's Maven Central mirror\.")
+
+    def test_gradle_retry_delays_must_be_small_whole_seconds(self):
+        wrapper = native.ROOT / "scripts/mobile_release/android-gradle.sh"
+        tools = self.root / "tools"
+        tools.mkdir()
+        for name, body in (("curl", 'while [[ "$1" != --output ]]; do shift; done\ntouch "$2"'),
+                           ("shasum", "exit 0"),
+                           ("gradle", "echo /node_modules/@react-native/gradle-plugin/build.gradle.kts\n"
+                                      "echo \"could not resolve plugin artifact "
+                                      "'org.jetbrains.kotlin.jvm:org.jetbrains.kotlin.jvm.gradle.plugin:2.2.0'\"\n"
+                                      "exit 8")):
+            (tools / name).write_text("#!/bin/bash\n" + body + "\n")
+            (tools / name).chmod(0o755)
+        fingerprints = re.findall(r"\b[0-9a-f]{64}\b", wrapper.read_text())
+        (tools / "shasum").write_text("#!/bin/bash\n" + "\n".join(
+            f'[[ "$3" == *{suffix} ]] && {{ echo {digest}; exit 0; }}' for suffix, digest in zip(
+                ("convention.gradle.plugin-1.0.0.pom", "foojay-resolver-1.0.0.pom",
+                 ".module", ".jar"), fingerprints)) + "\n")
+        for delays in ("1;touch /tmp/x", "-1", "1000", "a", "1 2 3 4 5 6"):
+            with self.subTest(delays=delays):
+                result = subprocess.run(
+                    ["bash", wrapper, tools / "gradle", "assembleDebug"],
+                    env={**os.environ, "PATH": str(tools) + os.pathsep + os.environ["PATH"],
+                         "RUNNER_TEMP": str(self.root), "ONESA_DRONE_KOTLIN_RETRY_DELAYS": delays},
+                    capture_output=True, text=True, timeout=10,
+                )
+                self.assertEqual(result.returncode, 2, result.stdout + result.stderr)
+                self.assertIn("Invalid Kotlin plugin retry delay", result.stderr)
+
+    def android(self, *, machine=183, extra=None, native_compression=zipfile.ZIP_STORED, hermes=False):
         apk = self.root / "app-debug.apk"
         header = bytearray(64)
         header[:6] = b"\x7fELF\x02\x01"
@@ -124,7 +346,9 @@ exit 99
         with zipfile.ZipFile(apk, "w") as archive:
             archive.writestr("AndroidManifest.xml", b"synthetic compiled manifest")
             archive.writestr("classes.dex", b"dex\n035\x00synthetic")
-            archive.writestr("lib/arm64-v8a/libreactnative.so", header)
+            archive.writestr("lib/arm64-v8a/libreactnative.so", header, compress_type=native_compression)
+            if hermes:
+                archive.writestr("lib/arm64-v8a/libhermesvm.so", header, compress_type=native_compression)
             if extra:
                 archive.writestr(extra, b"synthetic")
         return apk
@@ -445,6 +669,140 @@ exit 99
         self.assertIs(proof["hardware_flight_enabled"], False)
         self.assertEqual(proof["qualification"], "native-compilation-only")
 
+    def test_qualified_bench_artifact_has_distinct_identity_bundle_and_test_signature(self):
+        output = self.prepared("android")
+        prepared = output / "prepared.json"
+        prepared.write_text(json.dumps({**json.loads(prepared.read_text()), "variant": "bench"}))
+        apk = self.root / native.MOBILE_PATH / "android/app/build/outputs/apk/release/app-release.apk"
+        apk.parent.mkdir(parents=True)
+        apk.write_bytes(self.android(native_compression=zipfile.ZIP_DEFLATED, hermes=True).read_bytes())
+        badging = ("package: name='eu.onesa.drone.bench' versionCode='1'\n"
+                   "application-label:'Onesa Drone Bench'\n"
+                   "launchable-activity: name='eu.onesa.drone.MainActivity' label='' icon=''\n")
+        signer = ("Verified using v2 scheme (APK Signature Scheme v2): true\nNumber of signers: 1\n"
+                  f"Signer #1 certificate SHA-256 digest: {native.BENCH_CERT_SHA256}")
+        manifest = "    E: application (line=51)\n      A: android:extractNativeLibs(0x010104ea)=(type 0x12)0xffffffff"
+        manifest += '\n    A: android:scheme(0x01010027)="onesadrone-bench"'
+        with self.assertRaisesRegex(ValueError, "Hermes bundle missing"):
+            native.android_identity(apk, badging, bench=True)
+        payload = bytearray(256)
+        payload[:8] = native.HERMES_MAGIC
+        struct.pack_into("<I", payload, 8, native.HERMES_VERSION)
+        struct.pack_into("<I", payload, 32, len(payload) + 20)
+        bundle = bytes(payload) + hashlib.sha1(payload).digest()
+        with zipfile.ZipFile(apk, "a") as archive:
+            archive.writestr("assets/index.android.bundle", bundle)
+        for bad in (badging.replace(".bench'", "'"), badging + "application-debuggable\n",
+                    badging.replace(" Drone Bench", " Drone"), badging.replace(".MainActivity", ".OtherActivity")):
+            with self.subTest(bad=bad), self.assertRaises(ValueError):
+                native.android_identity(apk, bad, bench=True)
+        for bad in (signer.replace(native.BENCH_CERT_SHA256, "f" * 64), signer.replace(": true", ": false"),
+                    signer.replace("signers: 1", "signers: 2"), signer + "\nSigner #2 certificate SHA-256 digest: ab"):
+            with self.subTest(bad=bad), self.assertRaisesRegex(ValueError, "test signing"):
+                native.bench_signer(bad)
+        with self.assertRaisesRegex(ValueError, "variant"):
+            native.qualify("android", output, self.root)
+        with patch.object(native, "locked_inputs", return_value={}), patch.object(native, "source_unchanged"), \
+                patch.object(native, "command", side_effect=["v24.22.1", badging, manifest, signer]) as invoked, \
+                patch.object(native.os, "environ", {"ANDROID_HOME": "/synthetic-sdk"}), \
+                patch.object(native.subprocess, "run", return_value=SimpleNamespace(
+                    stderr='openjdk version "17.0.1"', stdout="")):
+            native.qualify("android", output, self.root, bench=True)
+        invoked.assert_any_call("/synthetic-sdk/build-tools/37.0.0/apksigner", "verify",
+                                "--verbose", "--print-certs", str(apk))
+        proof = json.loads((output / "compile-proof.json").read_text())
+        self.assertEqual(proof["target"], "android-arm64-bench")
+        self.assertEqual(proof["qualification"], "offline-bench-package")
+        self.assertEqual(proof["identity"]["native_library_packaging"], "compressed-for-install-time-extraction")
+        self.assertEqual(proof["identity"]["native_library_extraction"], "explicit")
+        self.assertFalse(proof["device_launch_verified"])
+        self.assertFalse(proof["release_authorized"])
+        self.assertFalse(proof["hardware_flight_enabled"])
+        self.assertFalse(proof["identity"]["distribution_signed"])
+        self.assertEqual(proof["identity"]["configuration"], "release")
+        self.assertEqual(proof["identity"]["embedded_bundle"]["sha256"], hashlib.sha256(bundle).hexdigest())
+        self.assertEqual(proof["identity"]["signer_certificate_sha256"], native.BENCH_CERT_SHA256)
+        self.assertEqual(proof["output"]["name"], "OnesaDrone-arm64-bench.apk")
+        self.assertEqual(proof["output"]["sha256"], hashlib.sha256(apk.read_bytes()).hexdigest())
+        self.assertEqual((output / proof["output"]["name"]).read_bytes(), apk.read_bytes())
+
+    def test_bench_rejects_direct_apk_loading_on_translated_android(self):
+        application = "    E: application (line=51)"
+        attribute = "      A: android:extractNativeLibs(0x010104ea)=(type 0x12)"
+        self.assertEqual(native.bench_native_library_extraction(application), "platform-default")
+        for false_setting in (attribute + "0x0", attribute + "invalid"):
+            with self.assertRaisesRegex(ValueError, "permit native-library extraction"):
+                native.bench_native_library_extraction(application + "\n" + false_setting)
+        with self.assertRaisesRegex(ValueError, "manifest missing"):
+            native.bench_native_library_extraction("")
+        badging = ("package: name='eu.onesa.drone.bench' versionCode='1'\n"
+                   "application-label:'Onesa Drone Bench'\n"
+                   "launchable-activity: name='eu.onesa.drone.MainActivity' label='' icon=''")
+        # The prior APK had correct ARM64 binaries and Hermes bytecode but stored
+        # its shared libraries uncompressed. Mixed compression also fails the check.
+        with patch.object(native, "embedded_hermes", return_value={}):
+            with self.assertRaisesRegex(ValueError, "compressed for install-time"):
+                native.android_identity(self.android(hermes=True), badging, bench=True)
+            with self.assertRaisesRegex(ValueError, "Hermes native runtime missing"):
+                native.android_identity(self.android(native_compression=zipfile.ZIP_DEFLATED), badging, bench=True)
+            apk = self.android(native_compression=zipfile.ZIP_DEFLATED, hermes=True)
+            with zipfile.ZipFile(apk, "a") as archive:
+                archive.writestr("lib/arm64-v8a/libother.so", bytes(64))
+            with self.assertRaisesRegex(ValueError, "compressed for install-time"):
+                native.android_identity(apk, badging, bench=True)
+
+    def test_bench_signer_accepts_actual_sdk_37_certificate_labels_and_rejects_other_certs(self):
+        # SDK 37 verification of the retained Expo APK (v2) and the same fixture
+        # signed using the template test certificate with v3 enabled.
+        pin = native.BENCH_CERT_SHA256
+        modern = "Verified using v2 scheme (APK Signature Scheme v2): true\n"
+        count = "Number of signers: 1\n"
+        field = " certificate SHA-256 digest: "
+        v2 = "V2 Signer:" + field + pin
+        v3 = "V3.0 Signer:" + field + pin
+        low = "Signer (minSdkVersion=28, maxSdkVersion=32)" + field + pin
+        high = "Signer (minSdkVersion=33, maxSdkVersion=2147483647)" + field + pin
+        for certs in (v2, v3, low + "\n" + high):
+            self.assertEqual(native.bench_signer(modern + count + certs)["signer_certificate_sha256"], pin)
+        for certs in (v2 + "\n" + v3.replace(pin, "f" * 64), high.replace(pin, ""),
+                      v2.replace("certificate", "public key"), v2.replace("V2 Signer:", "Signer #2")):
+            with self.subTest(certs=certs), self.assertRaisesRegex(ValueError, "certificate entries"):
+                native.bench_signer(modern + count + certs)
+        with self.assertRaisesRegex(ValueError, "verified schemes: none"):
+            native.bench_signer(modern.replace(": true", ": false") + count + v2)
+
+    def test_bench_rejects_plain_javascript_and_invalid_hermes_files(self):
+        apk = self.root / "bench.apk"
+        hbc = bytearray(256)
+        hbc[:8] = native.HERMES_MAGIC
+        struct.pack_into("<I", hbc, 8, native.HERMES_VERSION)
+        struct.pack_into("<I", hbc, 32, len(hbc) + 20)
+        for payload in [b"console.log('test')", b"x" * 256, bytes(hbc) + b"x" * 20,
+                        bytes(hbc) + hashlib.sha1(hbc).digest() + b"trailing"]:
+            with zipfile.ZipFile(apk, "w") as archive:
+                archive.writestr("assets/index.android.bundle", payload)
+            with zipfile.ZipFile(apk) as archive, self.assertRaisesRegex(ValueError, "Hermes"):
+                native.embedded_hermes(archive)
+        with self.assertRaisesRegex(ValueError, "require Android"):
+            native.prepare("ios", self.root / "output", self.root, bench=True)
+
+    def test_bench_build_uses_distinct_package_callback_and_offline_entry(self):
+        gradle = self.root / "app/build.gradle"
+        strings = self.root / "app/src/main/res/values/strings.xml"
+        manifest = self.root / "app/src/main/AndroidManifest.xml"
+        strings.parent.mkdir(parents=True)
+        gradle.write_text("namespace 'eu.onesa.drone'\napplicationId 'eu.onesa.drone'\n" + native.EXPO_ENTRY)
+        strings.write_text('<resources><string name="app_name">Onesa Drone</string></resources>')
+        manifest.write_text('<data android:scheme="onesadrone"/>')
+        native.configure_bench(self.root)
+        self.assertIn("namespace 'eu.onesa.drone'", gradle.read_text())
+        self.assertIn("applicationId 'eu.onesa.drone.bench'", gradle.read_text())
+        self.assertIn('entryFile = new File(projectRoot, "bench-entry.jsx")', gradle.read_text())
+        self.assertIn('Onesa Drone Bench</string>', strings.read_text())
+        self.assertEqual(manifest.read_text(), '<data android:scheme="onesadrone-bench"/>')
+        with self.assertRaisesRegex(ValueError, "configuration differs"):
+            native.configure_bench(self.root)
+
     def test_ios_proof_retains_only_simulator_app_and_actual_resolver_locks(self):
         output = self.prepared("ios")
         app = self.ios()
@@ -477,7 +835,7 @@ class NativeInputTests(unittest.TestCase):
         self.temp = tempfile.TemporaryDirectory()
         self.addCleanup(self.temp.cleanup)
         self.mobile = Path(self.temp.name)
-        dependencies = {"expo": native.EXPO_VERSION, "react-native": "0.88.1"}
+        dependencies = {"expo": native.EXPO_VERSION, "react-native": native.REACT_NATIVE_VERSION}
         self.package = {"dependencies": dependencies}
         self.lock = {"lockfileVersion": 3, "packages": {"": {"dependencies": dependencies}}}
         for name, version in dependencies.items():
@@ -503,6 +861,10 @@ class NativeInputTests(unittest.TestCase):
         for name, value in (("package.json", self.package), ("package-lock.json", self.lock),
                             ("app.json", self.config)):
             (self.mobile / name).write_text(json.dumps(value))
+
+    def test_reviewed_expo_version_matches_the_mobile_application(self):
+        manifest = json.loads((native.ROOT / native.MOBILE_PATH / "package.json").read_text())
+        self.assertEqual(manifest["dependencies"]["expo"], native.EXPO_VERSION)
 
     def test_installed_locked_sdk_and_local_template_are_bound(self):
         value = native.locked_inputs(self.mobile)
@@ -531,3 +893,23 @@ class NativeInputTests(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class HardwareHandoffTests(unittest.TestCase):
+    def test_unqualified_manufacturer_app_handoff_is_not_exposed(self):
+        app = (Path(__file__).resolve().parents[1] / "frontend/drone/mobile/App.jsx").read_text(
+            encoding="utf-8"
+        )
+        self.assertIn("HARDWARE_HANDOFF_REASON", app)
+        self.assertNotIn("vendorApp", app)
+        self.assertNotIn("View CHUBORY FLY", app)
+        self.assertNotIn("while flying", app)
+        root = Path(__file__).resolve().parents[1]
+        readme = (root / "frontend/drone/mobile/README.md").read_text(encoding="utf-8")
+        self.assertIn("no manufacturer-app handoff", readme)
+        self.assertNotIn("offering an external handoff", readme)
+        assessment = (root / "docs/engineering/chubory-a77-prototype.md").read_text(
+            encoding="utf-8"
+        )
+        self.assertIn("not a supported Onesa integration", assessment)
+        self.assertNotIn("explicit vendor-app video handoff", assessment)

@@ -1,4 +1,5 @@
 import time
+import pytest
 import secrets
 from contextlib import contextmanager
 from sqlalchemy import select
@@ -220,3 +221,123 @@ def test_logout_handles_session_revoked_after_authentication(stack, monkeypatch)
     assert stack["client"].get("/api/v1/operations").status_code == 401
     with store.session() as db:
         assert db.get(Session, token_hash) is None
+
+def test_rate_limiter_saturation_preserves_active_account_lockout(monkeypatch):
+    import pytest
+    from fastapi import HTTPException
+    import backend.app.security as security
+
+    monkeypatch.setattr(security.time, "monotonic", lambda: 120.0)
+    limiter = security.Limiter()
+    limiter.check("login-account:synthetic-victim", limit=1)
+    # Saturate the unique-key budget in the same minute. A live account
+    # lockout must not disappear when unrelated peers create new keys.
+    for number in range(limiter.MAX_ENTRIES - 1):
+        limiter.check(f"login-account:peer:{number}")
+    with pytest.raises(HTTPException) as overflow:
+        limiter.check("login-account:overflow")
+    assert overflow.value.status_code == 429
+    with pytest.raises(HTTPException) as locked:
+        limiter.check("login-account:synthetic-victim", limit=1)
+    assert locked.value.status_code == 429
+
+    # Saturating account-specific keys cannot deny unrelated request, stream,
+    # or dispatch namespaces in the same process.
+    limiter.check("192.0.2.10", limit=300)
+    limiter.check("stream:synthetic-operator", limit=12)
+    limiter.check("dispatch:synthetic-tenant:synthetic-operator", limit=6)
+
+    # A minute rollover releases each bounded namespace and restores capacity.
+    monkeypatch.setattr(security.time, "monotonic", lambda: 180.0)
+    limiter.check("login-account:overflow")
+    limiter.check("login-account:synthetic-victim", limit=1)
+
+
+def test_rate_limiter_window_ignores_wall_clock_rollback(monkeypatch):
+    import pytest
+    from fastapi import HTTPException
+    import backend.app.security as security
+
+    clock = {"monotonic": 120.0, "wall": 120.0}
+    monkeypatch.setattr(security.time, "monotonic", lambda: clock["monotonic"])
+    monkeypatch.setattr(security.time, "time", lambda: clock["wall"])
+    limiter = security.Limiter()
+    limiter.check("login-account:clock-test", limit=1)
+    with pytest.raises(HTTPException) as first_lockout:
+        limiter.check("login-account:clock-test", limit=1)
+    assert first_lockout.value.status_code == 429
+
+    # A backwards civil-time correction must not erase the active lockout.
+    clock["wall"] = 0.0
+    with pytest.raises(HTTPException) as after_rollback:
+        limiter.check("login-account:clock-test", limit=1)
+    assert after_rollback.value.status_code == 429
+
+    # The next monotonic minute is the only event that clears the window.
+    clock["monotonic"] = 180.0
+    limiter.check("login-account:clock-test", limit=1)
+
+
+
+def test_version_reports_only_a_full_source_commit(stack):
+    from backend.app.main import SOURCE_COMMIT, published_source
+
+    body = stack["client"].get("/api/v1/version").json()
+    assert body == {"source_commit": SOURCE_COMMIT, "mode": "simulation"}
+    assert published_source("a" * 40) == "a" * 40
+    for value in ["A" * 40, "a" * 39, "a" * 40 + "\n", "unqualified-local-build", ""]:
+        assert published_source(value) == "unknown"
+
+
+def test_rate_limit_identity_trusts_only_the_configured_ingress_peer():
+    from types import SimpleNamespace
+
+    from backend.app.security import client_address
+
+    def request(peer, header=None):
+        return SimpleNamespace(
+            client=SimpleNamespace(host=peer) if peer else None,
+            headers={"cf-connecting-ip": header} if header is not None else {},
+        )
+
+    trusted = ("172.30.0.1",)
+    assert client_address(request("172.30.0.1", "203.0.113.7"), trusted) == "203.0.113.7"
+    assert client_address(request("172.30.0.1", " 2001:db8::1 "), trusted) == "2001:db8::1"
+    # A direct caller cannot choose its bucket, and junk never becomes a key.
+    assert client_address(request("198.51.100.9", "203.0.113.7"), trusted) == "198.51.100.9"
+    assert client_address(request("172.30.0.1", "203.0.113.7, 10.0.0.1"), trusted) == "172.30.0.1"
+    assert client_address(request("172.30.0.1"), trusted) == "172.30.0.1"
+    assert client_address(request("172.30.0.1", "203.0.113.7"), ()) == "172.30.0.1"
+    assert client_address(request(None, "203.0.113.7"), trusted) == "unknown"
+
+
+def test_trusted_proxy_setting_requires_exact_addresses():
+    from backend.app.config import Settings
+
+    Settings(database_url="sqlite:///./unused.db", trusted_proxies=("127.0.0.1", "::1")).validate()
+    for value in [("172.30.0.0/16",), ("tunnel",), ("10.0.0.1 ",)]:
+        with pytest.raises(ValueError, match="exact IP"):
+            Settings(database_url="sqlite:///./unused.db", trusted_proxies=value).validate()
+
+
+def test_tunnel_clients_get_separate_request_budgets(tmp_path, monkeypatch):
+    from types import SimpleNamespace
+
+    from fastapi.testclient import TestClient
+
+    from backend.app import security
+    from backend.app.config import Settings
+    from backend.app.main import create_app
+
+    # Hold the limiter inside one fixed minute: 300 requests on a slow runner can
+    # otherwise cross a window boundary and reset the budget mid-test.
+    monkeypatch.setattr(security, "time", SimpleNamespace(monotonic=lambda: 6000.0))
+    app = create_app(
+        Settings(database_url=f"sqlite:///{tmp_path}/proxy.db", worker=False, trusted_proxies=("172.30.0.1",))
+    )
+    app.state.store.initialize()
+    with TestClient(app, client=("172.30.0.1", 50000)) as client:
+        for _ in range(300):
+            assert client.get("/api/v1/health", headers={"CF-Connecting-IP": "203.0.113.7"}).status_code == 200
+        assert client.get("/api/v1/health", headers={"CF-Connecting-IP": "203.0.113.7"}).status_code == 429
+        assert client.get("/api/v1/health", headers={"CF-Connecting-IP": "203.0.113.8"}).status_code == 200

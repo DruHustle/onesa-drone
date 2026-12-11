@@ -136,6 +136,13 @@ button {
 button:hover {
   background: var(--onesa-surface);
 }
+/* Reduced motion removes the fade entirely, so a colour-scheme change never
+   leaves a button briefly showing the other scheme's background under its text. */
+@media (prefers-reduced-motion: reduce) {
+  button {
+    transition: none;
+  }
+}
 button:disabled {
   opacity: 0.55;
   cursor: wait;
@@ -1121,6 +1128,128 @@ dialog > .actions {
   letter-spacing: 0;
   color: var(--onesa-muted);
   margin-top: 12px;
+}
+.drone-overview {
+  max-width: 75rem;
+  margin-inline: auto;
+  padding: clamp(1.25rem, 4vw, 4rem);
+}
+.drone-overview > header {
+  margin-block-end: 2.5rem;
+}
+.drone-overview h1 {
+  font-size: clamp(2.25rem, 7vw, 4rem);
+}
+.drone-overview header nav {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.75rem 1.25rem;
+}
+/* The public hero shares the sign-in panel's fixed brand band in both schemes. */
+.drone-overview-hero {
+  position: relative;
+  overflow: hidden;
+  padding: clamp(1.5rem, 5vw, 3.5rem);
+  border-radius: calc(var(--onesa-radius) * 2);
+  background: #122d35;
+  color: #edf5f2;
+}
+.drone-overview-hero .wordmark {
+  color: #edf5f2;
+  margin-block-end: clamp(1.5rem, 6vw, 3.5rem);
+}
+.drone-overview-hero .wordmark small {
+  color: #b7d0ce;
+  border-color: #8db3b1;
+}
+.drone-overview-hero .eyebrow {
+  color: #8db3b1;
+}
+.drone-overview-hero h1 {
+  line-height: 1.05;
+  letter-spacing: -1px;
+}
+.drone-overview-hero > p:not(.eyebrow) {
+  max-width: 34rem;
+  color: #d3e4e1;
+}
+.drone-overview-hero > :not(.login-orbit) {
+  position: relative;
+  z-index: 1;
+}
+.drone-overview-hero nav {
+  margin-block-start: 1.75rem;
+}
+.drone-overview-hero .login-orbit {
+  font-size: clamp(14rem, 40vw, 26rem);
+  right: -2rem;
+  bottom: -4rem;
+}
+.drone-overview .overview-action {
+  justify-content: center;
+  padding: 0 1.25rem;
+  border: 1px solid #b7d0ce;
+  border-radius: var(--onesa-radius);
+  color: #edf5f2;
+  font-weight: 600;
+  text-decoration: none;
+}
+.drone-overview .overview-action.overview-primary {
+  border-color: #6ad6be;
+  background: #6ad6be;
+  color: #0b1523;
+}
+.drone-overview .overview-action:hover {
+  filter: brightness(1.08);
+}
+.drone-overview-hero :focus-visible {
+  outline-color: #edf5f2;
+}
+.drone-overview > .fine {
+  margin-block-start: 1.5rem;
+}
+.drone-overview > .fine a {
+  display: inline;
+  min-height: 0;
+}
+@media (forced-colors: active) {
+  .drone-overview-hero {
+    border: 1px solid CanvasText;
+  }
+  .drone-overview .overview-action {
+    border-color: LinkText;
+  }
+}
+.drone-overview a {
+  display: inline-flex;
+  align-items: center;
+  min-height: 2.75rem;
+  text-decoration: underline;
+  text-underline-offset: 0.2em;
+}
+.drone-overview-features {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 16rem), 1fr));
+  gap: 1rem;
+  list-style: none;
+  padding: 0;
+}
+.drone-overview-features li {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  padding: 1rem;
+  border: 1px solid var(--onesa-border);
+  border-radius: var(--onesa-radius);
+  background: var(--onesa-surface);
+}
+.drone-overview-features details {
+  margin-block-start: auto;
+}
+.drone-overview-features summary {
+  min-height: 2.75rem;
+  align-content: center;
+  cursor: pointer;
 }
 .login {
   min-height: 100dvh;

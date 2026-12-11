@@ -10,12 +10,19 @@ import {
   type ReactNode,
 } from "react";
 import { createRoot } from "react-dom/client";
-import { api, setCSRF, SessionChangedError } from "./api";
+import { api, APIError, setCSRF, SessionChangedError } from "./api";
+import { subscribeToOperations, type StreamStatus } from "./operationsStream";
 import FlightPlanPreview from "./FlightPlanPreview";
 import MobileDownloads from "./MobileDownloads";
+import ProductOverview, { droneRegistration } from "./ProductOverview";
+import {
+  clearRequestedView,
+  rememberRequestedView,
+  requestedView,
+  showProductOverview,
+} from "./productEntry";
 import {
   accountError,
-  droneRegistrationUrl,
   startSharedSignIn,
   WorkspaceChooser,
 } from "./SharedAccount";
@@ -92,12 +99,14 @@ function Empty({ children }: { children: ReactNode }) {
   return <div className="empty">{children}</div>;
 }
 function App() {
+  const localSimulator = ["127.0.0.1", "localhost", "[::1]"].includes(window.location.hostname);
+  const [entryView] = useState(requestedView);
   const [sharedAccount, setSharedAccount] = useState<boolean | null>(null);
   const [choosingWorkspace, setChoosingWorkspace] = useState(false);
   const [signOutAccountUrl, setSignOutAccountUrl] = useState("");
   const [user, setUser] = useState<User | null>(null),
     [boot, setBoot] = useState(true),
-    [page, setPage] = useState("Dashboard"),
+    [page, setPage] = useState(entryView),
     [data, setData] = useState<Operations>({
       aircraft: [],
       missions: [],
@@ -115,7 +124,8 @@ function App() {
     [selected, setSelected] = useState(""),
     [notice, setNotice] = useState(accountError),
     [busy, setBusy] = useState(false),
-    [connection, setConnection] = useState("connecting"),
+    [commandStatus, setCommandStatus] = useState(""),
+    [connection, setConnection] = useState<StreamStatus>("connecting"),
     [mobile, setMobile] = useState(false),
     [compactNavigation, setCompactNavigation] = useState(
       () => matchMedia("(max-width: 850px)").matches,
@@ -213,8 +223,13 @@ function App() {
   }, [flight?.id]);
   const mounted = useRef(true);
   const currentAction = useRef(0);
+  const snapshotVersion = useRef(0);
+  const activeCommand = useRef<string | null>(null);
   const resetWorkspace = useCallback(() => {
     currentAction.current++;
+    snapshotVersion.current++;
+    activeCommand.current = null;
+    setCommandStatus("");
     setBusy(false);
     setNotice("");
     setSignOutAccountUrl("");
@@ -264,44 +279,60 @@ function App() {
     }
   }, []);
   const refresh = useCallback(async () => {
-    const d = await api<Operations>("/operations");
-    setData(d);
+    const version = ++snapshotVersion.current;
+    const value = await api<Operations>("/operations");
+    if (version === snapshotVersion.current) setData(value);
   }, []);
   useEffect(() => {
     mounted.current = true;
-    api<User>("/auth/me")
-      .then((u) => {
-        setUser(u);
-        setCSRF(u.csrf);
-        setSharedAccount(!!u.identity_managed);
-      })
-      .catch(async () => {
-        try {
-          const config = await api<{ shared_account: boolean }>("/auth/config");
-          setSharedAccount(config.shared_account);
-        } catch {
+    let active = true;
+    const current = new URL(window.location.href);
+    const returnedFromRegistration = current.searchParams.get("registration") === "complete";
+    async function openSignIn() {
+      if (!active) return;
+      try {
+        const config = await api<{ shared_account: boolean }>("/auth/config");
+        if (!active) return;
+        setSharedAccount(config.shared_account);
+        if (config.shared_account && returnedFromRegistration) {
+          rememberRequestedView(entryView);
+          await startSharedSignIn();
+        }
+      } catch {
+        if (active) {
           setNotice(
             "Sign-in is temporarily unavailable. Reload this page to try again.",
           );
         }
-      })
-      .finally(() => setBoot(false));
+      }
+    }
+    // Registration must confirm the central account before showing an existing
+    // workspace. A local cookie may belong to a different account.
+    const open = returnedFromRegistration
+      ? openSignIn()
+      : api<User>("/auth/me")
+        .then((u) => {
+          if (!active) return;
+          setUser(u);
+          setCSRF(u.csrf);
+          setSharedAccount(!!u.identity_managed);
+        })
+        .catch(openSignIn);
+    void open.finally(() => { if (active) setBoot(false); });
     return () => {
+      active = false;
       mounted.current = false;
     };
-  }, []);
+  }, [entryView]);
+  useEffect(() => {
+    if (user?.tenant_id) clearRequestedView();
+  }, [user?.tenant_id]);
   useEffect(() => {
     if (!user?.tenant_id) return;
-    let stopped = false,
-      source: EventSource | undefined,
-      timer: ReturnType<typeof setTimeout>;
-    void api<Operations>("/operations")
-      .then((value) => {
-        if (!stopped) setData(value);
-      })
-      .catch((e) => {
-        if (!stopped) setNotice(e.message);
-      });
+    let stopped = false;
+    void refresh().catch((e) => {
+      if (!stopped) setNotice(e.message);
+    });
     void api<Preferences>("/settings")
       .then((value) => {
         if (!stopped) setPrefs(value);
@@ -309,41 +340,23 @@ function App() {
       .catch((e) => {
         if (!stopped) setNotice(e.message);
       });
-    let attempts = 0;
-    function connect() {
-      source = new EventSource("/api/v1/stream");
-      source.addEventListener("telemetry", (event) => {
-        if (stopped) return;
-        attempts = 0;
-        setConnection("receiving");
-        setData(JSON.parse((event as MessageEvent).data));
-      });
-      source.addEventListener("expired", () => {
-        if (stopped) return;
-        source?.close();
+    const unsubscribe = subscribeToOperations(
+      (snapshot) => {
+        snapshotVersion.current++;
+        setData(snapshot);
+      },
+      setConnection,
+      () => {
+        stopped = true;
         setCSRF("");
         resetWorkspace();
-        setConnection("session expired");
         setUser(null);
-      });
-      source.addEventListener("unavailable", () => {
-        if (!stopped) setConnection("storage unavailable");
-      });
-      source.onerror = () => {
-        source?.close();
-        if (stopped) return;
-        setConnection("reconnecting");
-        timer = setTimeout(
-          connect,
-          Math.min(30000, 1000 * 2 ** Math.min(attempts++, 5)),
-        );
-      };
-    }
-    connect();
+      },
+    );
     return () => {
       stopped = true;
-      source?.close();
-      clearTimeout(timer);
+      snapshotVersion.current++;
+      unsubscribe();
     };
   }, [user, refresh, resetWorkspace]);
   useEffect(() => {
@@ -421,34 +434,75 @@ function App() {
     setMobile(false);
     setNotice("");
   };
-  async function act(m: Mission, action: string, assignment?: string) {
+  async function sendCommand(
+    collection: "aircraft" | "missions",
+    target: { id: string; revision: number },
+    label: string,
+    action: string,
+    options: Record<string, unknown> = {},
+  ) {
+    if (activeCommand.current) return;
+    const key = crypto.randomUUID();
+    activeCommand.current = key;
+    const description = `${human(action)} · ${label}`;
+    setCommandStatus(`Pending — ${description}`);
     await run(async () => {
-      await api(
-        `/missions/${m.id}/commands`,
-        "POST",
-        {
-          action,
-          revision: m.revision,
-          ...(action === "plan"
-            ? { route_index: assignment ? 0 : routeIndex }
-            : {}),
-          ...(assignment ? { aircraft_id: assignment } : {}),
-        },
-        crypto.randomUUID(),
-      );
+      try {
+        const result = await api<{ id: string; revision: number }>(
+          `/${collection}/${target.id}/commands`,
+          "POST",
+          {
+            ...options,
+            action,
+            revision: target.revision,
+            // Use the time of the server snapshot the operator actually reviewed.
+            expires_at: data.at + 25,
+          },
+          key,
+        );
+        if (result.id !== target.id || !(result.revision > target.revision))
+          throw new Error("Unrecognized command acknowledgement");
+        if (activeCommand.current !== key) return;
+        setCommandStatus(
+          `Acknowledged by simulator — ${description} (revision ${result.revision})`,
+        );
+      } catch (error) {
+        if (
+          activeCommand.current !== key ||
+          error instanceof SessionChangedError
+        )
+          return;
+        if (error instanceof APIError && error.status === 408) {
+          setCommandStatus(`Timed out — ${description}. ${error.message}.`);
+        } else if (error instanceof APIError && error.status < 500) {
+          setCommandStatus(`Failed — ${description}. ${error.message}.`);
+        } else {
+          const status =
+            error instanceof Error && error.name === "TimeoutError"
+              ? "Timed out"
+              : "Acknowledgement unavailable";
+          setCommandStatus(
+            `${status} — ${description}. Check the latest state before sending another command.`,
+          );
+        }
+      } finally {
+        if (activeCommand.current === key) activeCommand.current = null;
+      }
+      // A read can reconcile a lost response. A disconnect never queues a write.
       await refresh();
     });
   }
-  async function aircraftAct(a: Aircraft, action: string, note = "") {
-    await run(async () => {
-      await api(
-        `/aircraft/${a.id}/commands`,
-        "POST",
-        { action, revision: a.revision, note },
-        crypto.randomUUID(),
-      );
-      await refresh();
+  async function act(m: Mission, action: string, assignment?: string) {
+    await sendCommand("missions", m, m.label, action, {
+      ...(action === "plan"
+        ? { route_index: assignment ? 0 : routeIndex }
+        : {}),
+      ...(assignment ? { aircraft_id: assignment } : {}),
+      ...(action === "reschedule" ? { scheduled_at: data.at + 300 } : {}),
     });
+  }
+  async function aircraftAct(a: Aircraft, action: string, note = "") {
+    await sendCommand("aircraft", a, a.name, action, { note });
   }
   const distance = (n: number) =>
     prefs.units === "imperial"
@@ -471,8 +525,6 @@ function App() {
     }
   }
   const canOperate = !!user && user.role !== "viewer";
-  if (location.pathname.startsWith("/track/"))
-    return <Tracking token={location.pathname.split("/")[2]} />;
   if (boot)
     return (
       <div className="initial">
@@ -504,13 +556,13 @@ function App() {
         <main className="login-form">
           <p className="eyebrow">MISSION OPERATIONS</p>
           <h2>
-            {sharedAccount
+            {(sharedAccount || !localSimulator)
               ? "One account. Every Onesa application."
               : "Sign in to your workspace"}
           </h2>
           <p>
-            {sharedAccount
-              ? "Use your Onesa account for AI Platform, Company Portal, Drone and Robot. Your workspace access follows you."
+            {(sharedAccount || !localSimulator)
+              ? "Sign in with your Onesa account to open your approved Drone workspace."
               : "Use your individually provisioned operator account."}
           </p>
           {sharedAccount ? (
@@ -518,22 +570,15 @@ function App() {
               <button
                 className="primary"
                 disabled={busy}
-                onClick={() => void run(() => startSharedSignIn())}
+                onClick={() => void run(async () => {
+                  rememberRequestedView(entryView);
+                  await startSharedSignIn();
+                })}
               >
-                {busy ? "Opening Onesa sign-in…" : "Continue with Onesa"}
+                {busy ? "Opening Onesa sign-in…" : "Sign in with Onesa"}
               </button>
-              <p className="fine">
-                New to Onesa? Choose the registration type for your one shared
-                Onesa account. Drone workspace access is reviewed separately.
-              </p>
-              <a className="identity-link" href={droneRegistrationUrl("user")}>
-                Create an Onesa account
-              </a>
-              <a className="identity-link" href={droneRegistrationUrl("admin")}>
-                Request administrator registration
-              </a>
             </div>
-          ) : sharedAccount === false ? (
+          ) : localSimulator && sharedAccount === false ? (
             <form
               onSubmit={(e) => {
                 e.preventDefault();
@@ -572,7 +617,13 @@ function App() {
                 Sign in <span aria-hidden="true">→</span>
               </button>
             </form>
+          ) : !localSimulator ? (
+            <p role="status">Drone shared sign-in is temporarily unavailable. Reload this page to retry.</p>
           ) : null}
+          {(sharedAccount || !localSimulator) && <>
+            <a className="identity-link" href={droneRegistration + "&audience=user"} onClick={() => rememberRequestedView(entryView)}>Create an Onesa account</a>
+            <a className="identity-link" href={droneRegistration + "&audience=admin"} onClick={() => rememberRequestedView(entryView)}>Request administrator access</a>
+          </>}
           {notice && (
             <div role="alert" className="error identity-notice">
               <p>{notice}</p>
@@ -604,7 +655,7 @@ function App() {
             });
             setCSRF(account.csrf);
             resetWorkspace();
-            setPage("Dashboard");
+            setPage(choosingWorkspace ? "Dashboard" : entryView);
             setUser(account);
             setChoosingWorkspace(false);
           })
@@ -672,7 +723,7 @@ function App() {
         >
           <DroneScene
             mission={page === "Digital twins" ? undefined : flight}
-            sample={replay !== null ? history?.telemetry[replay] : undefined}
+            sample={page === "Digital twins" ? undefined : replay !== null ? history?.telemetry[replay] : undefined}
             lowPower={lowPower}
             night={night}
             weather={weather}
@@ -686,9 +737,19 @@ function App() {
         </Suspense>
         <div className="visual-top">
           <Badge
-            state={replay !== null ? "replay" : flight?.state || "standby"}
+            state={
+              page === "Digital twins"
+                ? inspectedAircraft?.status || "inspection"
+                : replay !== null
+                  ? "replay"
+                  : flight?.state || "standby"
+            }
           />
-          <span>VIRTUAL AIRSPACE / {prefs.region.toUpperCase()}</span>
+          <span>
+            {page === "Digital twins"
+              ? `AIRCRAFT / ${inspectedAircraft?.name || "REFERENCE MODEL"} · STATIC 3D MODEL · NO LIVE CAMERA OR GPS`
+              : `VIRTUAL AIRSPACE / ${prefs.region.toUpperCase()}`}
+          </span>
         </div>
       </div>
     </div>
@@ -942,6 +1003,18 @@ function App() {
               virtual. No physical-flight controls.
             </p>
           </div>
+          {commandStatus && (
+            <p className="command-feedback" role="status">
+              {commandStatus}
+            </p>
+          )}
+          {connection !== "receiving" && connection !== "connecting" && (
+            <p className="error" role="status">
+              {data.at > 0
+                ? `Updates interrupted. Showing the last snapshot from ${new Date(data.at * 1000).toLocaleString()}.`
+                : "Updates interrupted. No operations snapshot has arrived."}
+            </p>
+          )}
           {notice && (
             <div className="error" role="alert">
               {notice}
@@ -1169,6 +1242,8 @@ function App() {
                           <button
                             onClick={() => {
                               setInspectedAircraft(a);
+                              setReplay(null);
+                              setPlaying(false);
                               setView("inspect");
                               navigate("Digital twins");
                             }}
@@ -1515,26 +1590,26 @@ function App() {
                               Cancel mission
                             </button>
                           )}
+                          {[
+                            "taking_off",
+                            "outbound",
+                            "delivering",
+                            "returning",
+                            "landing",
+                          ].includes(flight.state) && (
+                            <button
+                              disabled={busy}
+                              onClick={() => void act(flight, "abort")}
+                            >
+                              Abort to virtual home
+                            </button>
+                          )}
                           {["planned", "validated", "authorized"].includes(
                             flight.state,
                           ) && (
                             <button
                               disabled={busy}
-                              onClick={() =>
-                                void run(async () => {
-                                  await api(
-                                    `/missions/${flight.id}/commands`,
-                                    "POST",
-                                    {
-                                      action: "reschedule",
-                                      revision: flight.revision,
-                                      scheduled_at: Date.now() / 1000 + 300,
-                                    },
-                                    crypto.randomUUID(),
-                                  );
-                                  await refresh();
-                                })
-                              }
+                              onClick={() => void act(flight, "reschedule")}
                             >
                               Reschedule +5 min
                             </button>
@@ -1558,6 +1633,12 @@ function App() {
                       {history && (
                         <>
                           <h3>Mission events</h3>
+                          {history.events_truncated && (
+                            <p className="fine">
+                              Showing the latest {history.events.length} mission
+                              events. Earlier events are outside this view.
+                            </p>
+                          )}
                           <ol className="timeline">
                             {history.events.map((e) => (
                               <li key={e.id}>
@@ -1593,37 +1674,70 @@ function App() {
                     <span>
                       Sequence {telemetry.seq} · {telemetry.simulation_seconds}{" "}
                       simulated seconds
+                      {telemetry.recorded_at
+                        ? ` · Recorded ${new Date(telemetry.recorded_at * 1000).toLocaleTimeString()}`
+                        : " · Sample time unavailable"}
                     </span>
                   </div>
+                  {telemetry.connectivity === "simulated-link-lost" && (
+                    <p role="status" className="error">
+                      Simulated aircraft link lost. Positions shown here come
+                      from the simulator.
+                    </p>
+                  )}
+                  {replay === null &&
+                    active.includes(flight) &&
+                    telemetry.recorded_at !== undefined &&
+                    data.at - telemetry.recorded_at > 12 && (
+                      <p role="status" className="error">
+                        Stale mission telemetry. The simulator has not recorded
+                        a new sample for{" "}
+                        {Math.floor(data.at - telemetry.recorded_at)} seconds.
+                      </p>
+                    )}
                   <div className="metrics">
                     <Metric
                       label="Altitude"
-                      value={distance(telemetry.altitude_m || 0)}
+                      value={
+                        telemetry.altitude_m === undefined
+                          ? "Unavailable"
+                          : distance(telemetry.altitude_m)
+                      }
                       foot="Virtual AGL"
                     />
                     <Metric
                       label="Ground speed"
-                      value={`${telemetry.ground_speed_mps || 0} m/s`}
-                      foot={`Heading ${telemetry.heading || 0}°`}
+                      value={
+                        telemetry.ground_speed_mps === undefined
+                          ? "Unavailable"
+                          : `${telemetry.ground_speed_mps} m/s`
+                      }
+                      foot={
+                        telemetry.heading === undefined
+                          ? "Heading unavailable"
+                          : `Heading ${telemetry.heading}°`
+                      }
                     />
                     <Metric
                       label="Battery"
                       value={
-                        telemetry.battery_quality === "unavailable"
+                        telemetry.battery_quality === "unavailable" ||
+                        telemetry.battery_percent === undefined
                           ? "Unavailable"
-                          : `${(telemetry.battery_percent || 0).toFixed(1)}%`
+                          : `${telemetry.battery_percent.toFixed(1)}%`
                       }
                       foot={
                         telemetry.battery_quality === "unavailable"
                           ? "Simulation paused; check observation"
-                          : telemetry.endurance_quality === "unavailable"
+                          : telemetry.endurance_quality === "unavailable" ||
+                              telemetry.remaining_endurance_min === undefined
                             ? "Endurance unavailable; simulation paused"
                             : `${telemetry.remaining_endurance_min || 0} min estimated`
                       }
                     />
                     <Metric
                       label="Payload"
-                      value={telemetry.payload_state || "aboard"}
+                      value={telemetry.payload_state || "Unavailable"}
                       foot={telemetry.flight_mode || ""}
                     />
                   </div>
@@ -2671,19 +2785,24 @@ function Tracking({ token }: { token: string }) {
     [error, setError] = useState("");
   useEffect(() => {
     let stopped = false;
+    let timer: ReturnType<typeof setTimeout>;
     const read = () =>
       api("/tracking/" + encodeURIComponent(token))
         .then((d) => {
-          if (!stopped) setData(d);
+          if (stopped) return;
+          setData(d);
+          setError("");
         })
         .catch((e) => {
           if (!stopped) setError(e.message);
+        })
+        .finally(() => {
+          if (!stopped) timer = setTimeout(read, 10000);
         });
     void read();
-    const id = setInterval(() => void read(), 10000);
     return () => {
       stopped = true;
-      clearInterval(id);
+      clearTimeout(timer);
     };
   }, [token]);
   return (
@@ -2748,4 +2867,12 @@ const subtitles: Record<string, string> = {
   Administration:
     "Manage scoped access and international operating preferences.",
 };
-createRoot(document.getElementById("root")!).render(<App />);
+createRoot(document.getElementById("root")!).render(
+  location.pathname.startsWith("/track/") ? (
+    <Tracking token={location.pathname.split("/")[2]} />
+  ) : showProductOverview() ? (
+    <ProductOverview />
+  ) : (
+    <App />
+  ),
+);

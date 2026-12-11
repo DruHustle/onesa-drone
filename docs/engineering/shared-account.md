@@ -15,7 +15,7 @@ establish that shared sign-in is active on staging or production.
 
 ## Sign-in experience
 
-With shared identity enabled, the login screen offers **Continue with Onesa**.
+With shared identity enabled, the login screen offers **Sign in with Onesa**.
 Registration, password recovery and MFA take place on the central account site.
 An existing central browser session can return the person directly to Drone.
 No credentials or bearer tokens pass through frontend JavaScript or local storage.
@@ -71,6 +71,21 @@ tenant UUID and viewer/operator/admin role. Their effective workspace role is
 the lower of the application role and that membership role: application access
 sets the maximum permission, and membership can narrow it for each tenant.
 A central application-role downgrade takes effect on the next request.
+
+For the managed OIDC profile, the signed access assertion currently carries the
+live Drone product role but not the per-tenant membership list. Drone reads those
+workspace grants from its local `managed_identity_memberships` snapshot. A
+central workspace removal or membership-role change therefore does not take
+effect until a fresh, complete, independently hash-verified snapshot is
+reconciled. **Both additive and replacement imports require** the exact configured
+mapping issuer and an out-of-band SHA-256 from the owner-controlled Identity
+export channel before the database is opened. The default mode remains
+additive-only; explicit atomic `--replace` applies role changes and revocations.
+Until the Identity owner provides a trusted complete export and a monitored
+refresh procedure, production shared identity must remain disabled or be
+treated as an explicitly operated, bounded snapshot process. This is not an
+automatic live revocation claim.
+
 No customer tenant is selected from an environment default or inferred from an
 email domain. Global administrators need the central `global_admin` role and MFA
 evidence. Product administrator sessions use the canonical `administrator` entitlement (with the legacy `admin` alias accepted during migration) and require MFA. It maps to Drone’s existing local `admin` ceiling; it does not create an `administrator` tenant membership. Administrator writes and
@@ -134,7 +149,7 @@ again on a later qualified cutover. Do not drop the additive tables to roll back
 
 ## Verification
 
-`tests/test_shared_identity.py` exercises browser-bound single-use callbacks,
+`tests/test_managed_memberships.py` covers additive-only import, issuer- and digest-bound fresh complete snapshots, atomic grants, role downgrades and revocations, dry-run counts, explicit empty-snapshot confirmation, and fail-closed behavior for malformed, duplicate or unknown-tenant records.\n\n`tests/test_shared_identity.py` exercises browser-bound single-use callbacks,
 no-email/no-password projections, tenant selection and CSRF rotation, ordinary
 membership isolation, live role downgrade, concurrent workspace changes,
 reauthentication and account-switch session retirement, encrypted custody,
@@ -177,7 +192,7 @@ simulation delivery, checks foreign-tenant denial and viewer command denial, and
 verifies monitoring, history and private tracking. The existing identity migration
 adds only its two session tables and their restricted runtime grants.
 
-Frontend qualification uses **Continue with Onesa** and retains the existing live
+Frontend qualification uses **Sign in with Onesa** and retains the existing live
 telemetry, complete delivery, replay, tracking, WebGL, responsive and accessibility
 journeys. Protected previews use isolated no-redirect handshakes and host-only
 automation cookies; credentials are never global browser headers. Source tests
