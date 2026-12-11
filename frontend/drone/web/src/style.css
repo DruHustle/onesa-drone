@@ -1622,27 +1622,40 @@ dialog > .actions {
   .login {
     grid-template-columns: 1fr;
   }
+  /* Phones: the whole sign-in form, button included, fits a 375x812 or 320x812 first view.
+     Nothing is hidden; the brand panel and form header are tightened instead. */
   .login-visual {
-    padding: 32px 30px;
+    padding: 22px 20px 18px;
   }
   .login-visual .wordmark {
-    margin-bottom: 40px;
+    margin-bottom: 18px;
+  }
+  .login-visual .eyebrow {
+    margin-bottom: 8px;
   }
   .login-visual h1 {
-    font-size: 44px;
+    font-size: clamp(30px, 9vw, 40px);
+    letter-spacing: -1px;
   }
   .login-visual > p:not(.eyebrow) {
+    margin: 10px 0 0;
     font-size: 13px;
   }
   .login-visual > small {
-    padding-top: 20px;
+    padding-top: 12px;
   }
   .login-orbit {
-    font-size: 270px;
+    font-size: 220px;
   }
   .login-form {
-    padding: 40px 30px;
+    padding: 24px 20px 32px;
     max-width: 520px;
+  }
+  .login-form h2 {
+    font-size: 24px;
+  }
+  .login-form > p:not(.eyebrow) {
+    margin: 8px 0 20px;
   }
   .login-shared {
     grid-template-rows: max-content 1fr;
