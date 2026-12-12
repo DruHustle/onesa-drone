@@ -676,7 +676,7 @@ class NativeInputTests(unittest.TestCase):
         self.temp = tempfile.TemporaryDirectory()
         self.addCleanup(self.temp.cleanup)
         self.mobile = Path(self.temp.name)
-        dependencies = {"expo": native.EXPO_VERSION, "react-native": "0.88.1"}
+        dependencies = {"expo": native.EXPO_VERSION, "react-native": native.REACT_NATIVE_VERSION}
         self.package = {"dependencies": dependencies}
         self.lock = {"lockfileVersion": 3, "packages": {"": {"dependencies": dependencies}}}
         for name, version in dependencies.items():
@@ -706,6 +706,7 @@ class NativeInputTests(unittest.TestCase):
     def test_reviewed_expo_version_matches_the_mobile_application(self):
         manifest = json.loads((native.ROOT / native.MOBILE_PATH / "package.json").read_text())
         self.assertEqual(manifest["dependencies"]["expo"], native.EXPO_VERSION)
+        self.assertEqual(manifest["dependencies"]["react-native"], native.REACT_NATIVE_VERSION)
 
     def test_installed_locked_sdk_and_local_template_are_bound(self):
         value = native.locked_inputs(self.mobile)
