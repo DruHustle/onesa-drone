@@ -118,7 +118,9 @@ class RollbackContainerTests(unittest.TestCase):
     def setUp(self):
         self.temp = tempfile.TemporaryDirectory(dir="/root" if os.getuid() == 0 else None)
         self.addCleanup(self.temp.cleanup)
-        self.folder = Path(self.temp.name)
+        # Canonicalize the OS-provided temp root before creating fixtures.
+        # Every owned child still passes the same link and mode checks.
+        self.folder = Path(self.temp.name).resolve()
         self.operation = str(uuid4())
         self.image = "sha256:" + "a" * 64
         self.daemon = Daemon()
