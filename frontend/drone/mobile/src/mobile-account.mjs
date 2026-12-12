@@ -53,6 +53,23 @@ export async function requestAccount(
   }
 }
 
+// Three slow requests and their retry delays can outlast the polling period.
+// A timer must let the active check finish. Foreground and explicit account
+// actions still supersede it, and an old completion cannot clear the new check.
+export function createAccountRefresh(revision, verify) {
+  let pending = null;
+  return async function refresh({ periodic = false } = {}) {
+    if (periodic && pending === revision.current) return;
+    const attempt = ++revision.current;
+    pending = attempt;
+    try {
+      return await verify(attempt);
+    } finally {
+      if (pending === attempt) pending = null;
+    }
+  };
+}
+
 // Waits before the second and third verification attempts.
 export const VERIFY_RETRY_DELAYS_MS = [1500, 3000];
 
