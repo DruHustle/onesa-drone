@@ -163,9 +163,12 @@ async function submitPortalLogin(page) {
             .getByRole("button", { name: "Save preferences", exact: true })
             .click();
           assert.equal((await write).status(), 200);
-          await expect(page.getByRole("alert")).toContainText(
-            "Operating preferences saved.",
-          );
+          // Success is announced politely (role=status); only errors use role=alert.
+          await expect(
+            page
+              .getByRole("status")
+              .filter({ hasText: "Operating preferences saved." }),
+          ).toBeVisible();
           const saved = await context.request.get(f.drone + "/api/v1/settings");
           assert.equal((await saved.json()).currency, "GBP");
           receipt(step + " verified by API readback");
