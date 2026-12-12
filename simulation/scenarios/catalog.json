@@ -1,9 +1,9 @@
 [
- {"id":"nominal","name":"Campus delivery","description":"Complete takeoff, delivery and return."},
- {"id":"low_battery","name":"Low battery","description":"Supervisor requests virtual return at tick 10."},
- {"id":"communication_loss","name":"Communication loss","description":"Virtual failsafe returns without a delivery."},
- {"id":"gps_degradation","name":"GPS degradation","description":"Simulation holds until authorized recovery."},
- {"id":"weather","name":"Weather front","description":"Illustrative wind advisory triggers return."},
- {"id":"obstruction","name":"Route obstruction","description":"Hold and inspect route before recovery."},
- {"id":"aircraft_fault","name":"Aircraft fault","description":"Hold and create inspection evidence."}
+ {"id":"nominal","name":"Campus delivery","description":"A normal flight: take-off, delivery and return to virtual home."},
+ {"id":"low_battery","name":"Low battery","description":"The safety supervisor orders a return partway through the flight before the reserve is reached."},
+ {"id":"communication_loss","name":"Communication loss","description":"The link drops and the failsafe returns the aircraft without delivering."},
+ {"id":"gps_degradation","name":"GPS degradation","description":"The aircraft holds in place until an operator authorizes recovery."},
+ {"id":"weather","name":"Weather front","description":"An illustrative wind advisory triggers a return to virtual home."},
+ {"id":"obstruction","name":"Route obstruction","description":"The aircraft holds so the operator can inspect the route before recovery."},
+ {"id":"aircraft_fault","name":"Aircraft fault","description":"The aircraft holds and records inspection evidence for maintenance."}
 ]

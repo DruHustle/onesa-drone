@@ -5,7 +5,7 @@ import { SafeAreaView } from "react-native-safe-area-context";
 import * as SecureStore from "expo-secure-store";
 import * as WebBrowser from "expo-web-browser";
 import { Body, Button, Panel, styles } from "./field-ui.jsx";
-import { SESSION_KEY, requestAccount, signIn } from "./mobile-account.mjs";
+import { SESSION_KEY, requestAccount, signIn, verifyAccount } from "./mobile-account.mjs";
 
 export default function AccountHome({ colors, children }) {
   const [account, setAccount] = useState(null);
@@ -21,7 +21,9 @@ export default function AccountHome({ colors, children }) {
     try {
       const session = await SecureStore.getItemAsync(SESSION_KEY);
       const profile = session
-        ? await requestAccount("/account", { session })
+        ? await verifyAccount(session, {
+            current: () => attempt === revision.current,
+          })
         : null;
       if (attempt !== revision.current) return;
       if (profile && !/^[a-f0-9]{64}$/.test(profile.storage_scope))
@@ -142,7 +144,7 @@ export default function AccountHome({ colors, children }) {
                     {account.name} · {account.email}
                   </Body>
                   {account.global_admin && (
-                    <Body colors={colors}>Portal administrator</Body>
+                    <Body colors={colors}>Onesa administrator</Body>
                   )}
                   {account.workspaces.map((w) => (
                     <Body key={w.id} colors={colors}>

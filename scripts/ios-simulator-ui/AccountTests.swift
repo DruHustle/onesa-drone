@@ -849,7 +849,7 @@ final class AccountTests: XCTestCase {
         if !returned { browserFailureState() }
         _ = try XCTUnwrap(returned ? identity : nil, "OS callback returned the requested account")
         checkpoint("identity-returned")
-        let assigned = role == "admin" ? "Portal administrator" : "Fixture workspace · operator"
+        let assigned = role == "admin" ? "Onesa administrator" : "Fixture workspace · operator"
         XCTAssertTrue(app.staticTexts[assigned].exists, "Expected account authority")
         // Establish the private planner and its identity before destroying the process.
         // The profile header can render while the native callback sheet is still dismissing.

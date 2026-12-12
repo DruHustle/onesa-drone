@@ -1,4 +1,5 @@
 import MobileDownloads from "./MobileDownloads";
+import SiteFooter from "./SiteFooter";
 import { featureViews } from "./productEntry";
 
 const features = [
@@ -74,8 +75,9 @@ export default function ProductOverview() {
       <MobileDownloads />
       <p className="fine">
         Aircraft performance and environments are illustrative. This software does not
-        authorize physical flight. <a href="https://onesa.eu/en/privacy">Privacy</a>
+        authorize physical flight.
       </p>
+      <SiteFooter />
     </main>
   );
 }

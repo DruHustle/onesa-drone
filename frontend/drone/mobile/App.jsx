@@ -1,6 +1,6 @@
 import React, { useEffect, useMemo, useState } from "react";
 import {
-  Platform, Pressable, ScrollView, StatusBar,
+  Alert, Platform, Pressable, ScrollView, StatusBar,
   Text, View, useColorScheme,
 } from "react-native";
 import { SafeAreaProvider, SafeAreaView } from "react-native-safe-area-context";
@@ -20,6 +20,7 @@ import {privateStore} from "./src/mobile-account.mjs";
 import ObservationLog from "./src/ObservationLog.jsx";
 
 const TABS = ["Plan", "Monitor", "Video", "Missions", "Aircraft"];
+const STORAGE_WARNING = "Encrypted storage unavailable. Drafts are not saved.";
 const palette = dark => dark ? {
   canvas:"#0B1823", surface:"#132638", text:"#F2FAFC", muted:"#B8CBD3",
   border:"#365164", brand:"#6CE4C4", brandText:"#062F29", accent:"#2A7890",
@@ -69,10 +70,13 @@ function Screen({account, colors, openAccount}) {
   const [simulating,setSimulating]=useState(false);
   const [progress,setProgress]=useState(0);
   const [checks,setChecks]=useState([]);
+  // A notice belongs to the step that caused it, so a manual tab switch clears it.
+  // The storage warning stays because it still applies on every tab.
+  const switchTab=next=>{if(next!==tab)setNotice(n=>n===STORAGE_WARNING?n:"");setTab(next);};
   useEffect(()=>{
     let mounted=true;
     loadDrafts(store).then(rows=>{if(mounted)setDrafts(rows);})
-      .catch(()=>{if(mounted)setNotice("Encrypted storage unavailable. Drafts are not saved.");});
+      .catch(()=>{if(mounted)setNotice(STORAGE_WARNING);});
     return ()=>{mounted=false;};
   },[store]);
   useEffect(()=>{
@@ -119,6 +123,11 @@ function Screen({account, colors, openAccount}) {
       setNotice("Device-local draft deleted.");
     }catch{setNotice("Could not delete the encrypted draft.");}
     finally{setBusy(false);}
+  }
+  function confirmRemove(draft){
+    Alert.alert("Delete this draft?",
+      (draft.unreadable ? "The unreadable draft" : "“"+draft.title+"”")+" is removed from this device. This can't be undone.",
+      [{text:"Keep draft",style:"cancel"},{text:"Delete",style:"destructive",onPress:()=>remove(draft.id)}]);
   }
   function load(draft){
     setName(draft.title);setPurpose(draft.purpose);setPoints(draft.waypoints);
@@ -263,7 +272,7 @@ function Screen({account, colors, openAccount}) {
               <Body colors={colors} muted small>{PURPOSES.find(p=>p.id===d.purpose)?.label} · {d.waypoints.length} points · {d.distance_m} m · DRAFT</Body>}
             <View style={styles.wrap}>
               {!d.unreadable && <Button colors={colors} secondary onPress={()=>load(d)}>Open route</Button>}
-              <Button colors={colors} secondary disabled={busy} onPress={()=>remove(d.id)}>Delete</Button>
+              <Button colors={colors} secondary disabled={busy} onPress={()=>confirmRemove(d)}>Delete</Button>
             </View>
           </View>)}
         </Panel>
@@ -303,7 +312,7 @@ function Screen({account, colors, openAccount}) {
     </ScrollView>
     <View style={[styles.tabRail,{borderColor:colors.border,backgroundColor:colors.surface}]}>
       {TABS.map(next=><Pressable key={next} testID={"planner-tab-"+next} accessibilityRole="tab"
-        accessibilityState={{selected:next===tab}} onPress={()=>setTab(next)} style={styles.tab}>
+        accessibilityState={{selected:next===tab}} onPress={()=>switchTab(next)} style={styles.tab}>
         <View style={[styles.marker,{backgroundColor:next===tab?colors.brand:"transparent"}]}/>
         <Text style={[styles.tabText,{color:next===tab?colors.brand:colors.muted}]}>{next}</Text>
       </Pressable>)}
