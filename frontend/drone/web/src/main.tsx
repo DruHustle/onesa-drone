@@ -41,6 +41,8 @@ import {
   trackingStatus,
 } from "./consoleText";
 import SiteFooter from "./SiteFooter";
+import BrandLockup from "./BrandLockup";
+import ProductShot from "./ProductShot";
 import type {
   Aircraft,
   Mission,
@@ -71,8 +73,32 @@ const groups = [
 ];
 const terminal: readonly string[] = terminalStates;
 const human = (s: string) => s.replaceAll("_", " ");
+// One outline glyph per page, so a page is recognisable in the collapsed list.
+const iconPaths: Record<string, string> = {
+  Dashboard: "M4 4h6v7H4zM14 4h6v4h-6zM14 12h6v8h-6zM4 15h6v5H4z",
+  Aircraft:
+    "M9 9h6v6H9zM9 9 6.5 6.5M15 9l2.5-2.5M9 15l-2.5 2.5M15 15l2.5 2.5M3 6.5h7M14 6.5h7M3 17.5h7M14 17.5h7",
+  "Fleet health": "M3 12h4l2-4 3 8 2-4h7",
+  Maintenance:
+    "M14.5 5.5a4 4 0 0 0-5 5L4 16l4 4 5.5-5.5a4 4 0 0 0 5-5l-2.5 2.5-2.5-.5-.5-2.5z",
+  "Mission control":
+    "M12 4a8 8 0 1 0 0 16 8 8 0 0 0 0-16zM12 9a3 3 0 1 0 0 6 3 3 0 0 0 0-6zM12 1v4M12 19v4M1 12h4M19 12h4",
+  "Delivery management": "M4 7.5 12 4l8 3.5v9L12 20l-8-3.5zM4 7.5l8 3.5 8-3.5M12 11v9",
+  "Route planning":
+    "M6 16a2 2 0 1 0 0 4 2 2 0 0 0 0-4zM18 4a2 2 0 1 0 0 4 2 2 0 0 0 0-4zM8 18h7a3 3 0 0 0 0-6H9a3 3 0 0 1 0-6h7",
+  "Flight plans": "M6 3h9l3 3v15H6zM15 3v3h3M9 11h6M9 15h6M9 19h3",
+  "Live telemetry": "M12 20v-4M8.5 13.5a5 5 0 0 1 7 0M5.5 10.5a9 9 0 0 1 13 0M12 16h.01",
+  "3D simulator": "M12 3l8 4.5v9L12 21l-8-4.5v-9zM4 7.5l8 4.5 8-4.5M12 12v9",
+  "Digital twins": "M4 9h10v11H4zM10 9V4h10v11h-6",
+  Scenarios: "M5 21V4M5 4h11l-2 4 2 4H5",
+  "AI assistant": "M4 5h16v11H10l-5 4v-4H4zM9 10.5h.01M12 10.5h.01M15 10.5h.01",
+  Analytics: "M4 20h16M7 20v-6M12 20V6M17 20v-9",
+  Cybersecurity: "M12 3l7 3v6c0 4.4-3 7.8-7 9-4-1.2-7-4.6-7-9V6zM9 12l2 2 4-4",
+  "Infrastructure monitor": "M4 4h16v6H4zM4 14h16v6H4zM8 7h.01M8 17h.01",
+  Administration:
+    "M9 4a3 3 0 1 0 0 6 3 3 0 0 0 0-6zM3 20a6 6 0 0 1 12 0M16 4.5a3 3 0 0 1 0 5.5M18 14.5c1.8.7 3 2.6 3 5.5",
+};
 function Icon({ name = "" }: { name?: string }) {
-  const index = groups.flat().indexOf(name) % 4;
   return (
     <svg
       width="18"
@@ -81,23 +107,11 @@ function Icon({ name = "" }: { name?: string }) {
       fill="none"
       stroke="currentColor"
       strokeWidth="1.5"
+      strokeLinecap="round"
+      strokeLinejoin="round"
       aria-hidden="true"
     >
-      {index === 0 ? (
-        <path d="M4 4h6v6H4zM14 4h6v6h-6zM4 14h6v6H4zM14 14h6v6h-6z" />
-      ) : index === 1 ? (
-        <>
-          <path d="m3 12 9-8 9 8-9 8zM12 4v16M3 12h18" />
-        </>
-      ) : index === 2 ? (
-        <path d="M3 12h4l3-7 4 14 3-7h4" />
-      ) : (
-        <>
-          <circle cx="6" cy="6" r="3" />
-          <circle cx="18" cy="18" r="3" />
-          <path d="M9 6h9v9M6 9v9h9" />
-        </>
-      )}
+      <path d={iconPaths[name] ?? iconPaths["Infrastructure monitor"]} />
     </svg>
   );
 }
@@ -600,7 +614,8 @@ function App() {
   if (boot)
     return (
       <div className="initial">
-        ONESA <span>Opening mission operations…</span>
+        <BrandLockup />
+        <span>Opening mission operations…</span>
       </div>
     );
   if (!user)
@@ -608,7 +623,7 @@ function App() {
       <div className={sharedAccount ? "login login-shared" : "login"}>
         <div className="login-visual">
           <span className="wordmark">
-            ONESA <small>DRONE</small>
+            <BrandLockup />
           </span>
           <p className="eyebrow">AERIAL LOGISTICS · SIMULATION ONLY</p>
           <h1>
@@ -616,10 +631,12 @@ function App() {
             <br />
             Beyond roads.
           </h1>
-          <p>
-            Mission simulation, fleet intelligence and delivery orchestration in
-            one operational workspace.
-          </p>
+          <p>Chart it, rehearse it, learn from it.</p>
+          <ProductShot
+            name="hero"
+            className="login-shot"
+            alt="Onesa Drone dashboard on synthetic data: one virtual flight in progress above the illustrative 3D campus."
+          />
           <div className="login-orbit" aria-hidden="true">
             ✧
           </div>
@@ -886,7 +903,7 @@ function App() {
           className="wordmark"
           onClick={() => navigate("Dashboard")}
         >
-          ONESA <small>DRONE</small>
+          <BrandLockup />
         </a>
         {compactNavigation && (
           <button
@@ -1077,7 +1094,7 @@ function App() {
               </h1>
               <p>
                 {page === "Dashboard"
-                  ? "A clear view of your aerial logistics operations."
+                  ? "Every mission and aircraft, in one view."
                   : subtitles[page]}
               </p>
             </div>
@@ -1137,7 +1154,7 @@ function App() {
                 >
                   <div>
                     <h2 id="getting-started-title">
-                      Run your first simulated delivery
+                      Your first simulated delivery
                     </h2>
                     <p>
                       Three steps take a virtual parcel from request to
@@ -2079,7 +2096,7 @@ function App() {
           {page === "AI assistant" && (
             <section className="assistant">
               <div className="assistant-symbol">✧</div>
-              <h2>Understand your operations.</h2>
+              <h2>Your operations, explained.</h2>
               <p>
                 Ask about mission plans, fleet condition or failed simulations.
                 The assistant has read-only, tenant-filtered context.
@@ -3121,7 +3138,7 @@ function Tracking({ token }: { token: string }) {
   return (
     <main className="tracking">
       <span className="wordmark">
-        ONESA <small>DRONE</small>
+        <BrandLockup />
       </span>
       <p className="eyebrow">PRIVATE DELIVERY TRACKING / SIMULATION</p>
       {error === "expired" ? (
@@ -3137,9 +3154,9 @@ function Tracking({ token }: { token: string }) {
       ) : (
         <>
           <h1>
-            Your virtual delivery,
+            Follow your parcel's
             <br />
-            at a glance.
+            virtual journey.
           </h1>
           {error === "unavailable" && (
             <div className="notice notice-error" role="alert">
@@ -3184,29 +3201,29 @@ function Tracking({ token }: { token: string }) {
   );
 }
 const subtitles: Record<string, string> = {
-  Aircraft: "Manage illustrative aircraft configurations and availability.",
-  "Fleet health": "Inspect simulated readiness and energy reserves.",
-  Maintenance: "Record inspections and review maintenance evidence.",
-  "Mission control": "Plan, validate, authorize and follow virtual deliveries.",
+  Aircraft: "Build your illustrative fleet. See what's free.",
+  "Fleet health": "Simulated batteries and readiness, checked before launch.",
+  Maintenance: "Log every inspection. Keep the evidence close.",
+  "Mission control": "Plan, authorize and follow each virtual delivery.",
   "Delivery management":
-    "Coordinate package requests and simulated delivery outcomes.",
+    "From package request to simulated drop-off.",
   "Route planning":
-    "Deterministic routing within explicit virtual constraints.",
-  "Flight plans": "Inspect controller plan files in a command-free workspace.",
+    "A clear line through the virtual sky.",
+  "Flight plans": "Read plan files. Nothing here sends commands.",
   "Live telemetry":
-    "Trace simulation observations and recorded mission history.",
+    "Watch simulated flights unfold, then look back.",
   "3D simulator":
-    "Explore a procedural campus and replay persisted virtual flights.",
+    "Replay any virtual flight in a 3D campus.",
   "Digital twins":
-    "Inspect illustrative aircraft and their simulated operational state.",
-  Scenarios: "Exercise deterministic failures and operator recovery.",
-  "AI assistant": "Read-only operational explanations with bounded context.",
-  Analytics: "Explore persisted outcomes and export a simulation report.",
-  Cybersecurity: "Inspect enforced boundaries, audit records and incidents.",
+    "Each illustrative aircraft, mirrored in simulation.",
+  Scenarios: "Rehearse what can go wrong.",
+  "AI assistant": "Ask in plain words. It reads, never acts.",
+  Analytics: "What your simulated missions add up to.",
+  Cybersecurity: "Every boundary, audit record and incident, in plain sight.",
   "Infrastructure monitor":
-    "Actual service observations with explicit evidence limits.",
+    "Real service health, with its evidence limits.",
   Administration:
-    "Manage scoped access and international operating preferences.",
+    "Decide who does what. Set units and language.",
 };
 createRoot(document.getElementById("root")!).render(
   location.pathname.startsWith("/track/") ? (
