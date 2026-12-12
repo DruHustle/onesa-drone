@@ -117,6 +117,28 @@ message if Portal cannot answer. Only per-attempt status codes and whole
 seconds are printed. This touches no authorize, interaction, credential or
 native start counter, so every installed-app assertion is unchanged.
 
+The warmup cannot help once the simulator is busy. On 12 Dec 2026 three hosted
+attempts at one commit failed during the first cold sign-in, while the load was
+250-600 and the runner was swapping:
+- the first authorize took 23 seconds and Portal's 20-second proxy limit returned 503;
+- the next took 16 seconds and the receipt reads then missed their deadlines;
+- the third lost a TLS read.
+
+The fixture's servers do little work but waited for CPU and disk like
+everything else. Two changes keep them responsive:
+- **PostgreSQL without fsync:** the cluster is created fresh for each run and
+  then thrown away, so it runs with `fsync`, `synchronous_commit` and
+  `full_page_writes` off. SQL behaviour is unchanged; only crash durability is
+  given up.
+- **Raised priority on hosted runners:** on GitHub-hosted runners, each
+  fixture server's process group (PostgreSQL, Portal API, Drone API and the TLS
+  proxy) is raised to nice -10 with non-interactive sudo, so it is scheduled
+  ahead of the simulator's first-boot work. A local run is never reniced and
+  never asked for a password.
+
+`ONESA_FIXTURE_PRIORITY` prints each server's outcome (`raised`, `skipped` or
+`refused`). A refusal never fails the run.
+
 The same runners have also left the first cold sign-in's system browser on a
 blank sheet after Portal redirected it: the sign-in page was never requested,
 and the test's accessibility queries of the loading WebKit sheet took tens of
