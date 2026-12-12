@@ -142,7 +142,7 @@ export default function AccountHome({ colors, children }) {
                     {account.name} · {account.email}
                   </Body>
                   {account.global_admin && (
-                    <Body colors={colors}>Portal administrator</Body>
+                    <Body colors={colors}>Onesa administrator</Body>
                   )}
                   {account.workspaces.map((w) => (
                     <Body key={w.id} colors={colors}>

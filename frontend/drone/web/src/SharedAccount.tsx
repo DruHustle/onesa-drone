@@ -1,6 +1,9 @@
 import { useEffect, useState } from "react";
 import { api } from "./api";
 import type { User, Workspace } from "./types";
+import SiteFooter from "./SiteFooter";
+
+export type NoticeTone = "info" | "success" | "error";
 
 const errors: Record<string, string> = {
   identity_cancelled:
@@ -21,17 +24,29 @@ const errors: Record<string, string> = {
   identity_mfa_required:
     "Complete MFA in your Onesa account to use administrator access.",
   application_access_required:
-    "Your account is ready. Ask an administrator for Drone access.",
+    "Your Onesa account is ready, but it doesn't have Drone access yet. Ask your Onesa administrator to add you to a Drone workspace, then sign in again.",
 };
+// Expected states that need the person's next step, not an error colour.
+const informational = new Set([
+  "identity_cancelled",
+  "identity_rejected",
+  "identity_reauthentication_required",
+  "identity_mfa_required",
+  "application_access_required",
+]);
 
-export function accountError(): string {
+export function accountNotice(): { text: string; tone: NoticeTone } {
   const url = new URL(location.href);
   const code = url.searchParams.get("account_error");
-  if (!code) return "";
+  if (!code) return { text: "", tone: "error" };
   url.searchParams.delete("account_error");
   history.replaceState(null, "", url.pathname + url.search + url.hash);
-  return errors[code] || "Sign-in could not be completed. Please try again.";
+  return {
+    text: errors[code] || "Sign-in could not be completed. Please try again.",
+    tone: informational.has(code) ? "info" : "error",
+  };
 }
+
 
 export async function startSharedSignIn(reauthenticate = false) {
   const result = await api<{ authorization_url: string }>(
@@ -54,6 +69,7 @@ export function WorkspaceChooser({
   user,
   busy,
   notice,
+  noticeTone = "error",
   onSelect,
   onBack,
   onConfirm,
@@ -62,6 +78,7 @@ export function WorkspaceChooser({
   user: User;
   busy: boolean;
   notice: string;
+  noticeTone?: NoticeTone;
   onSelect: (id: string) => void;
   onBack?: () => void;
   onConfirm: () => void;
@@ -152,9 +169,12 @@ export function WorkspaceChooser({
         </section>
       )}
       {notice && (
-        <p role="alert" className="error">
-          {notice}
-        </p>
+        <div
+          role={noticeTone === "error" ? "alert" : "status"}
+          className={`notice notice-${noticeTone}`}
+        >
+          <p>{notice}</p>
+        </div>
       )}
       <div className="identity-actions">
         {user.tenant_id && onBack && (
@@ -178,6 +198,7 @@ export function WorkspaceChooser({
         Simulation only. Shared administrator access does not enable physical
         flight.
       </p>
+      <SiteFooter />
     </main>
   );
 }

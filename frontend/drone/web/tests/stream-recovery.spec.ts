@@ -88,13 +88,13 @@ test("silent simulation feed labels the last snapshot and recovers on mobile", a
     (value) => (window as any).sendFrame(0, "telemetry", value),
     frame,
   );
-  await expect(page.locator(".connection")).toHaveText("receiving");
+  await expect(page.locator(".connection")).toHaveText("Live");
   await expect(page.locator(".fleet-row")).toHaveText(/Synthetic ground unit/);
   const response = page.waitForResponse("**/api/v1/operations");
   releaseSnapshot();
   await (await response).finished();
   await page.clock.fastForward(12_000);
-  await expect(page.locator(".connection")).toHaveText("updates delayed");
+  await expect(page.locator(".connection")).toHaveText("Updates delayed");
   await expect(
     page.getByRole("status").filter({ hasText: "Showing the last snapshot" }),
   ).toBeVisible();
@@ -110,7 +110,7 @@ test("silent simulation feed labels the last snapshot and recovers on mobile", a
       aircraft: [{ ...aircraft, name: "Recovered ground unit" }],
     },
   );
-  await expect(page.locator(".connection")).toHaveText("receiving");
+  await expect(page.locator(".connection")).toHaveText("Live");
   await expect(page.getByText(/Showing the last snapshot/)).toHaveCount(0);
   await expect(page.locator(".fleet-row")).toHaveText(/Recovered ground unit/);
 });

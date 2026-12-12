@@ -227,9 +227,12 @@ test("private tracking recovers from a temporary error without starting an opera
     await route.fulfill({ status: 401, json: { detail: "Operator session required" } });
   });
   await page.goto("/track/synthetic-tracking-token");
-  await expect(page.getByRole("alert")).toHaveText("Tracking is temporarily unavailable");
+  await expect(page.getByRole("alert")).toHaveText(
+    "We couldn't load the latest status. We'll try again in 10 seconds.",
+  );
   await page.clock.fastForward(10_000);
-  await expect(page.getByText("Simulated delivery confirmed.", { exact: true })).toBeVisible();
+  await expect(page.getByText("The simulated delivery is confirmed.", { exact: true })).toBeVisible();
+  await expect(page.locator(".tracking-state")).toHaveText("Delivered");
   await expect(page.getByRole("alert")).toHaveCount(0);
   expect(operatorRequests).toEqual([]);
 });
