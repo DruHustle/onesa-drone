@@ -15,17 +15,24 @@ To publish internally, explicitly choose a destination in `workflow_dispatch`
 on **current main**, with the exact reviewed `source_sha`, a deliberately chosen
 unused positive `build_number`, and `android`, `ios`, or `both`.
 
-For `android` or `both`, an authorized operator must inspect this app's Google
+For a first manual Play Console upload, select `android-console` with a reviewed
+main SHA and unused build number. The Android signing environment verifies the
+upload certificate, the signed bundle bytes and the prepared source. After a
+successful run, download the seven-day `internal-android` artifact and extract
+`upload.aab` and its receipt. This mode skips Google publisher credentials and
+all store submissions. Use the existing internal track for subsequent API uploads.
+
+For every Android destination, an authorized operator must inspect this app's Google
 Play Console Publishing overview immediately before dispatch. Confirm there are
 no unrelated changes ready to send for review and no concurrent Console/API writer.
 Set `play_console_reviewed=true` only after that fresh observation. The input
-defaults to false on every dispatch; an unset or false value stops Android/both
+defaults to false on every dispatch; an unset or false value stops all Android destinations
 before build or signing work. This is an operational check that an already
 authorized operator or assistant can perform, not a request for new permission.
 If the Console state cannot be checked, leave the input false and do not dispatch
 Android. An iOS-only release does not require this Google Play observation.
 
-Android/both releases also require `GITHUB_RUN_ATTEMPT=1`. GitHub's **Re-run jobs**
+All Android destinations also require `GITHUB_RUN_ATTEMPT=1`. GitHub's **Re-run jobs**
 reuses old inputs, so it cannot supply a fresh Console observation. The early
 workflow gate and uploader both reject missing, malformed or later attempts.
 Inspect any previous provider outcome first, then make a new dispatch after

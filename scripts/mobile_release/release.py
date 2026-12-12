@@ -114,8 +114,11 @@ def fingerprint(value):
     return normalized
 
 
-def preflight(platform, env=os.environ):
-    missing = [key for key in SECRET_NAMES[platform] + VARIABLE_NAMES[platform] if not env.get(key, "").strip()]
+def preflight(platform, env=os.environ, *, signing_only=False):
+    require(not signing_only or platform == "android", "Console preparation is Android-only")
+    names = SECRET_NAMES[platform] + VARIABLE_NAMES[platform]
+    missing = [key for key in names if not (signing_only and key == "GOOGLE_PLAY_SERVICE_ACCOUNT_JSON")
+               and not env.get(key, "").strip()]
     require(not missing, "Missing protected mobile-internal inputs: " + ", ".join(missing))
     if platform == "android":
         fingerprint(env["ANDROID_PLAY_UPLOAD_CERT_SHA256"])
@@ -489,15 +492,35 @@ p.save
                     command("security", "delete-keychain", keychain)
 
 
+def verify_console_bundle(config, record, work):
+    check_source(config, record["sourceSha"], work=work)
+    receipt = json.loads((work / "artifacts/receipt.json").read_text())
+    signed = work / "artifacts/upload.aab"
+    require(signed.is_file() and not signed.is_symlink() and signed.stat().st_size > 0,
+            "Signed Console bundle missing")
+    require(all(receipt.get(key) == value for key, value in record.items())
+            and receipt.get("platform") == "android"
+            and receipt.get("distribution") == "signed-not-uploaded"
+            and receipt.get("artifactSha256") == sha256(signed)
+            and receipt.get("preparedSourceSha256") == source_guard.verify(config, work, ROOT)
+            and receipt.get("signerSha256") == fingerprint(os.environ["ANDROID_PLAY_UPLOAD_CERT_SHA256"]),
+            "Console bundle or verified receipt changed")
+    print("Signed Android bundle verified for Console preparation. No provider upload performed.")
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("command", choices=("contract", "validate", "source", "preflight", "context", "checkpoint", "stamp", "sign", "upload"))
+    parser.add_argument("command", choices=("contract", "validate", "source", "preflight", "context", "checkpoint", "stamp", "sign", "console", "upload"))
     parser.add_argument("--platform", choices=("android", "ios"))
     parser.add_argument("--work", type=Path)
     parser.add_argument("--build-number")
     parser.add_argument("--source-sha")
     parser.add_argument("--stage", choices=("verify", "native-sync", "pods"), default="verify")
+    parser.add_argument("--signing-only", action="store_true")
     args = parser.parse_args()
+    require(not args.signing_only or (args.command == "preflight" and args.platform == "android"),
+            "Signing-only is allowed only for Android preflight")
+    require(args.command != "console" or args.platform == "android", "Console preparation is Android-only")
     config = load_config()
     if args.command == "contract":
         print(config["repository"], config["appId"], source_version(config))
@@ -508,8 +531,8 @@ def main():
         else:
             print("Independent checks passed for current main", args.source_sha, "without store access")
     elif args.command == "preflight":
-        preflight(args.platform)
-        print("Protected signing/upload input names are present; provider acceptance remains separate.")
+        preflight(args.platform, signing_only=args.signing_only)
+        print("Required inputs are present. Provider acceptance remains separate.")
     elif args.command == "context":
         write_context(config, args.work, args.build_number)
     else:
@@ -521,6 +544,8 @@ def main():
             stamp_native(config, record, args.platform, work=args.work)
         elif args.command == "sign":
             (sign_android if args.platform == "android" else sign_ios)(config, record, args.work)
+        elif args.command == "console":
+            verify_console_bundle(config, record, args.work)
         else:
             from upload import upload
             # Verify all tracked source against the initial snapshot and only the

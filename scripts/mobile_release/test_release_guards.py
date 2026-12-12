@@ -210,16 +210,64 @@ class PackagedPayloadTests(unittest.TestCase):
 
     def test_dispatch_defaults_to_validation_and_publication_requires_a_build_number(self):
         workflow = (release.ROOT / ".github/workflows/mobile-internal-release.yml").read_text()
-        self.assertIn("options: [validate, both, android, ios]\n        default: validate", workflow)
+        self.assertIn("options: [validate, both, android, ios, android-console]\n        default: validate", workflow)
         self.assertIn("inputs.platform == 'validate'", workflow)
         self.assertIn("inputs.platform != 'validate'", workflow)
         qualify = workflow.split("  qualify:", 1)[1].split("\n  android:", 1)[0]
         self.assertNotIn("secrets.", qualify)
-        for platform in ("android", "ios"):
-            self.assertIn("(inputs.platform == 'both' || inputs.platform == '" + platform + "')", workflow)
+        self.assertIn("(inputs.platform == 'both' || inputs.platform == 'ios')", workflow)
+        self.assertEqual(workflow.count("(inputs.platform == 'both' || inputs.platform == 'android' || inputs.platform == 'android-console')"), 2)
         with patch("sys.argv", ["release", "source", "--source-sha", "b" * 40]), \
                 patch("release.check_source"), self.assertRaises(ValueError):
             release.main()
+
+    def test_console_path_keeps_signing_inputs_and_never_selects_publisher(self):
+        env = {name: "synthetic" for name in release.SECRET_NAMES["android"] + release.VARIABLE_NAMES["android"]}
+        env.pop("GOOGLE_PLAY_SERVICE_ACCOUNT_JSON")
+        env["ANDROID_PLAY_UPLOAD_CERT_SHA256"] = "ab" * 32
+        release.preflight("android", env, signing_only=True)
+        with self.assertRaisesRegex(ValueError, "GOOGLE_PLAY_SERVICE_ACCOUNT_JSON"):
+            release.preflight("android", env)
+        with self.assertRaisesRegex(ValueError, "Android-only"):
+            release.preflight("ios", env, signing_only=True)
+        for name in env:
+            with self.subTest(name=name), self.assertRaises(ValueError):
+                release.preflight("android", {**env, name: ""}, signing_only=True)
+        workflow = (release.ROOT / ".github/workflows/mobile-internal-release.yml").read_text()
+        steps = workflow.split("\n  android:", 1)[1].split("\n  ios:", 1)[0].split("\n      - ")[1:]
+        provider = [step for step in steps if "GOOGLE_PLAY_SERVICE_ACCOUNT_JSON" in step]
+        self.assertEqual(len(provider), 2)
+        for step in provider:
+            self.assertIn("if: inputs.platform == 'both' || inputs.platform == 'android'\n", step)
+        self.assertIn("if: success() || (always() && inputs.platform != 'android-console')", workflow)
+        self.assertIn("release.py console --platform android", workflow)
+
+    def test_console_checks_signed_receipt_digest_and_current_source_without_upload(self):
+        config = release.load_config()
+        record = {"sourceSha": "a" * 40, "appId": config["appId"], "version": "0.1.0", "buildNumber": "2"}
+        signer = "ab" * 32
+        with tempfile.TemporaryDirectory() as directory, patch.dict(os.environ, {"ANDROID_PLAY_UPLOAD_CERT_SHA256": signer}), \
+                patch("release.check_source") as check, patch("release.source_guard.verify", return_value="source"), \
+                patch("upload.upload") as upload:
+            work = Path(directory)
+            (work / "artifacts").mkdir()
+            bundle = work / "artifacts/upload.aab"
+            bundle.write_bytes(b"fixture")
+            receipt = {**record, "platform": "android", "distribution": "signed-not-uploaded",
+                       "signerSha256": signer, "preparedSourceSha256": "source", "artifactSha256": release.sha256(bundle)}
+            path = work / "artifacts/receipt.json"
+            path.write_text(json.dumps(receipt))
+            release.verify_console_bundle(config, record, work)
+            check.assert_called_once_with(config, record["sourceSha"], work=work)
+            for key in receipt:
+                path.write_text(json.dumps({**receipt, key: "different"}))
+                with self.subTest(key=key), self.assertRaisesRegex(ValueError, "receipt changed"):
+                    release.verify_console_bundle(config, record, work)
+            path.write_text(json.dumps(receipt))
+            bundle.write_bytes(b"changed")
+            with self.assertRaisesRegex(ValueError, "receipt changed"):
+                release.verify_console_bundle(config, record, work)
+            upload.assert_not_called()
 
     def test_only_the_main_apps_release_signing_is_cleared_before_dsl_lock(self):
         build = (release.ROOT / "scripts/mobile_release/build.sh").read_text()

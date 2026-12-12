@@ -24,9 +24,9 @@ on:
         type: string
         required: false
       platform:
-        description: Validate without signing, or explicitly select an internal release destination
+        description: Validate, publish internally, or prepare the first Google Play bundle with android-console
         type: choice
-        options: [validate, both, android, ios]
+        options: [validate, both, android, ios, android-console]
         default: validate
         required: true
       play_console_reviewed:
@@ -57,7 +57,7 @@ jobs:
         with:
           python-version: '3.11'
       - name: Require a fresh Google Play Console observation
-        if: github.event_name == 'workflow_dispatch' && (inputs.platform == 'both' || inputs.platform == 'android')
+        if: github.event_name == 'workflow_dispatch' && (inputs.platform == 'both' || inputs.platform == 'android' || inputs.platform == 'android-console')
         env:
           PLAY_CONSOLE_REVIEWED: ${{ inputs.play_console_reviewed }}
         run: |
@@ -89,9 +89,9 @@ jobs:
         run: bash scripts/mobile_release/build.sh quality
 
   android:
-    name: Sign and publish Google Play internal bundle
+    name: ${{ inputs.platform == 'android-console' && 'Prepare signed bundle for Play Console' || 'Sign and publish Google Play internal bundle' }}
     needs: qualify
-    if: github.event_name == 'workflow_dispatch' && github.repository == 'DruHustle/onesa-drone' && github.ref == 'refs/heads/main' && (inputs.platform == 'both' || inputs.platform == 'android')
+    if: github.event_name == 'workflow_dispatch' && github.repository == 'DruHustle/onesa-drone' && github.ref == 'refs/heads/main' && (inputs.platform == 'both' || inputs.platform == 'android' || inputs.platform == 'android-console')
     environment: mobile-internal
     runs-on: ubuntu-24.04
     timeout-minutes: 90
@@ -112,12 +112,20 @@ jobs:
           GITHUB_TOKEN: ${{ github.token }}
         run: python3 scripts/mobile_release/release.py source --source-sha "$RELEASE_SOURCE_SHA" --build-number "$RELEASE_BUILD_NUMBER"
       - name: Check protected Android input names
+        if: inputs.platform == 'both' || inputs.platform == 'android'
         env:
           ANDROID_PLAY_UPLOAD_KEYSTORE_BASE64: ${{ secrets.ANDROID_PLAY_UPLOAD_KEYSTORE_BASE64 }}
           ANDROID_PLAY_UPLOAD_STORE_PASSWORD: ${{ secrets.ANDROID_PLAY_UPLOAD_STORE_PASSWORD }}
           ANDROID_PLAY_UPLOAD_KEY_PASSWORD: ${{ secrets.ANDROID_PLAY_UPLOAD_KEY_PASSWORD }}
           GOOGLE_PLAY_SERVICE_ACCOUNT_JSON: ${{ secrets.GOOGLE_PLAY_SERVICE_ACCOUNT_JSON }}
         run: python3 scripts/mobile_release/release.py preflight --platform android
+      - name: Check only the signing inputs for Console preparation
+        if: inputs.platform == 'android-console'
+        env:
+          ANDROID_PLAY_UPLOAD_KEYSTORE_BASE64: ${{ secrets.ANDROID_PLAY_UPLOAD_KEYSTORE_BASE64 }}
+          ANDROID_PLAY_UPLOAD_STORE_PASSWORD: ${{ secrets.ANDROID_PLAY_UPLOAD_STORE_PASSWORD }}
+          ANDROID_PLAY_UPLOAD_KEY_PASSWORD: ${{ secrets.ANDROID_PLAY_UPLOAD_KEY_PASSWORD }}
+        run: python3 scripts/mobile_release/release.py preflight --platform android --signing-only
       - uses: actions/setup-node@249970729cb0ef3589644e2896645e5dc5ba9c38 # v6
         with:
           node-version: '24.22.1'
@@ -142,19 +150,25 @@ jobs:
           ANDROID_PLAY_UPLOAD_STORE_PASSWORD: ${{ secrets.ANDROID_PLAY_UPLOAD_STORE_PASSWORD }}
           ANDROID_PLAY_UPLOAD_KEY_PASSWORD: ${{ secrets.ANDROID_PLAY_UPLOAD_KEY_PASSWORD }}
         run: python3 scripts/mobile_release/release.py sign --platform android --work "$RUNNER_TEMP/onesa-mobile-release"
+      - name: Recheck reviewed main and signed bundle before Console delivery
+        if: inputs.platform == 'android-console'
+        env:
+          GITHUB_TOKEN: ${{ github.token }}
+        run: python3 scripts/mobile_release/release.py console --platform android --work "$RUNNER_TEMP/onesa-mobile-release"
       - name: Upload verified bundle to existing internal track
+        if: inputs.platform == 'both' || inputs.platform == 'android'
         env:
           GITHUB_TOKEN: ${{ github.token }}
           GOOGLE_PLAY_SERVICE_ACCOUNT_JSON: ${{ secrets.GOOGLE_PLAY_SERVICE_ACCOUNT_JSON }}
           PLAY_CONSOLE_REVIEWED: ${{ inputs.play_console_reviewed }}
         run: python3 scripts/mobile_release/release.py upload --platform android --work "$RUNNER_TEMP/onesa-mobile-release"
       - name: Retain only signed bundle and sanitized receipt
-        if: always()
+        if: success() || (always() && inputs.platform != 'android-console')
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
         with:
           name: internal-android-${{ github.sha }}-${{ inputs.build_number }}
           path: ${{ runner.temp }}/onesa-mobile-release/artifacts/
-          if-no-files-found: ignore
+          if-no-files-found: ${{ inputs.platform == 'android-console' && 'error' || 'ignore' }}
           retention-days: 7
       - name: Remove temporary release material
         if: always()
