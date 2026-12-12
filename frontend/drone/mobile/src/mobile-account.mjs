@@ -53,6 +53,42 @@ export async function requestAccount(
   }
 }
 
+// Waits before the second and third verification attempts.
+export const VERIFY_RETRY_DELAYS_MS = [1500, 3000];
+
+// No answer, a timeout or a server error may clear on its own; a refusal does not.
+export function transientAccountFailure(error) {
+  const status = error?.status;
+  return status === undefined || status >= 500;
+}
+
+// Verify the stored session, retrying only transient failures. A weak field link
+// or a busy server should not lock a just-verified operator out of the planner,
+// so the caller locks only after every attempt fails. A 401/403 or any other
+// refusal is final at once, so revoked access still locks immediately. A newer
+// verification supersedes this one: once current() is false, no further
+// request is made.
+export async function verifyAccount(
+  session,
+  {
+    request = requestAccount,
+    wait = (ms) => new Promise((resolve) => setTimeout(resolve, ms)),
+    current = () => true,
+    delays = VERIFY_RETRY_DELAYS_MS,
+  } = {},
+) {
+  for (let attempt = 0; ; attempt++) {
+    try {
+      return await request("/account", { session });
+    } catch (error) {
+      if (attempt >= delays.length || !transientAccountFailure(error) || !current())
+        throw error;
+      await wait(delays[attempt]);
+      if (!current()) throw error;
+    }
+  }
+}
+
 export async function signIn(openBrowser, request = requestAccount) {
   const start = await request("/start", { method: "POST" });
   const issuer = new URL(start.authorization_url);
