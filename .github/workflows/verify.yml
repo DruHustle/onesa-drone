@@ -72,6 +72,17 @@ jobs:
           cd frontend
           npx playwright install --with-deps chromium
           npm run test:e2e
+      # Playwright records a trace, screenshot and page snapshot for each failed
+      # test, then the runner discards them. Keep them briefly so an intermittent
+      # failure can be diagnosed from evidence. The fixture data is synthetic.
+      - name: Retain browser failure traces
+        if: failure()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
+        with:
+          name: browser-failure-traces
+          path: frontend/test-results
+          retention-days: 7
+          if-no-files-found: ignore
       - name: Runtime container security gate
         run: |
           python scripts/pull_ci_scanner.py
