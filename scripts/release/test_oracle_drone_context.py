@@ -164,6 +164,10 @@ class SignedContextTests(unittest.TestCase):
         }
         self.enterContext(patch.object(d, "__file__", str(self.executable)))
         self.enterContext(patch.object(d, "private", side_effect=self.fixture_private))
+        # macOS ships LibreSSL at the production Linux path. Verify with the
+        # same real OpenSSL binary the disposable issuer pinned and used.
+        if sys.platform == "darwin":
+            self.enterContext(patch.object(d, "CONTEXT_OPENSSL", Path(o.OPENSSL)))
 
     def put_file(self, name, data):
         path = self.store_root / name
@@ -349,6 +353,11 @@ class SignedContextTests(unittest.TestCase):
         self.assertEqual(self.runner.check_context()["id"], self.operation["id"])
         self.assertEqual(len(self.runner.context_records), 5)
         self.assertEqual(self.db.execute("SELECT state FROM deployments").fetchone(), ("accepted",))
+
+    def test_substituted_signature_tool_is_rejected_before_invocation(self):
+        with patch.object(d, "CONTEXT_OPENSSL", self.executable):
+            with self.assertRaisesRegex(ValueError, "pin changed"):
+                self.runner.check_context()
 
     def test_commissioning_and_installed_source_pins_are_checked(self):
         for field in ["installation_id", "key_id", "verifier_sha256", "policy_sha256"]:

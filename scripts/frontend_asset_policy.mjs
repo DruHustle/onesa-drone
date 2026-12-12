@@ -55,6 +55,11 @@ export async function requiredPublicFiles() {
     byteLength: notice.length,
     sha256: sha(notice),
   });
+  // Bind discovery bytes to the reviewed source. Other XML remains forbidden.
+  for (const name of ["sitemap.xml", "9a95a4ddeae31ad50be183d3b80518df.txt"]) {
+    const bytes = await readFile(new URL("../frontend/drone/web/public/" + name, import.meta.url));
+    required.set(name, { byteLength: bytes.length, sha256: sha(bytes) });
+  }
   return required;
 }
 

@@ -16,6 +16,8 @@ import { join } from "node:path";
 import { tmpdir } from "node:os";
 import { packageVercel } from "./vercel_package.mjs";
 
+const discovery = ["sitemap.xml", "9a95a4ddeae31ad50be183d3b80518df.txt"];
+
 async function fixture(t) {
   const root = await mkdtemp(join(tmpdir(), "onesa-drone-package-"));
   t.after(() => rm(root, { recursive: true, force: true }));
@@ -32,6 +34,8 @@ async function fixture(t) {
   await mkdir(join(dist, "licenses"), { recursive: true });
   await cp(new URL("../frontend/drone/web/public/licenses/three.txt", import.meta.url),
     join(dist, "licenses/three.txt"));
+  for (const name of discovery)
+    await cp(new URL("../frontend/drone/web/public/" + name, import.meta.url), join(dist, name));
   return {
     root,
     args: {
@@ -87,7 +91,7 @@ test("prebuilt routing keeps API before SPA and no private cache or indexing", a
     config.routes[2].headers["Cache-Control"],
     "public, max-age=31536000, immutable",
   );
-  assert.equal(Object.keys(result.files).length, 16);
+  assert.equal(Object.keys(result.files).length, 18);
   const catalogBytes = await readFile(new URL("../frontend/drone/web/src/nvidia-manifest.json", import.meta.url));
   const expected = new Map([["models/nvidia/manifest.json", catalogBytes]]);
   for (const asset of JSON.parse(catalogBytes).assets) {
@@ -102,6 +106,11 @@ test("prebuilt routing keeps API before SPA and no private cache or indexing", a
   }
   expected.set("licenses/three.txt",
     await readFile(new URL("../frontend/drone/web/public/licenses/three.txt", import.meta.url)));
+  for (const name of discovery)
+    expected.set(name, await readFile(new URL("../frontend/drone/web/public/" + name, import.meta.url)));
+  assert.deepEqual([...expected.get("sitemap.xml").toString().matchAll(/<loc>([^<]+)<\/loc>/g)].map(match => match[1]),
+    ["https://drone.onesa.eu/"]);
+  assert.equal(expected.get(discovery[1]).toString().trim() + ".txt", discovery[1]);
   for (const [path, bytes] of expected) {
     assert.deepEqual(await readFile(join(args.output, ".vercel/output/static", path)), bytes);
     assert.equal(result.files[path], createHash("sha256").update(bytes).digest("hex"));
@@ -175,7 +184,7 @@ test("production binds only its own backend and observed project", async (t) => 
 test("arbitrary JSON, GLB and unlisted NVIDIA files are refused before output", async (t) => {
   const { args } = await fixture(t);
   for (const path of [
-    "assets/private.json", "assets/unreviewed.glb",
+    "private.xml", "assets/sitemap.xml", "assets/private.json", "assets/unreviewed.glb",
     "models/nvidia/private.json", "models/nvidia/private.png",
   ]) {
     const file = join(args.dist, path);
@@ -186,10 +195,10 @@ test("arbitrary JSON, GLB and unlisted NVIDIA files are refused before output", 
   }
 });
 
-test("every catalogued reference and the renderer notice is required before output", async (t) => {
+test("every catalogued reference, discovery file and renderer notice is required before output", async (t) => {
   const { args } = await fixture(t);
   const catalog = JSON.parse(await readFile(join(args.dist, "models/nvidia/manifest.json")));
-  const paths = ["models/nvidia/manifest.json", "licenses/three.txt"];
+  const paths = ["models/nvidia/manifest.json", "licenses/three.txt", ...discovery];
   for (const asset of catalog.assets)
     for (const key of ["glb", "thumbnail", "licenseFile", "sourceFile"])
       paths.push("models/nvidia/" + asset[key].path);
@@ -203,10 +212,10 @@ test("every catalogued reference and the renderer notice is required before outp
   }
 });
 
-test("changed pinned model, preview, provenance, licenses and catalog bytes are refused", async (t) => {
+test("changed pinned model, preview, provenance, license, discovery and catalog bytes are refused", async (t) => {
   const { args } = await fixture(t);
   const catalog = JSON.parse(await readFile(join(args.dist, "models/nvidia/manifest.json")));
-  const paths = ["models/nvidia/manifest.json", "licenses/three.txt"];
+  const paths = ["models/nvidia/manifest.json", "licenses/three.txt", ...discovery];
   for (const key of ["glb", "thumbnail", "licenseFile", "sourceFile"])
     paths.push("models/nvidia/" + catalog.assets[0][key].path);
   for (const path of paths) {
