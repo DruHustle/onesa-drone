@@ -30,6 +30,7 @@ if __name__ == "__main__":
 import oracle_drone_identity as shared_identity
 
 PLAN = Path("/etc/onesa/oracle-drone-release.json")
+CONTEXT_OPENSSL = Path("/usr/bin/openssl")
 CANONICAL_PLAN = Path("/etc/onesa/oracle-drone-canonical-release.json")
 CANONICAL_REPOSITORY = "DruHustle/onesa-ug"
 CANONICAL_REPOSITORY_ID = 1444746154
@@ -615,7 +616,7 @@ class Runner:
         if not verifier.exists():
             verifier = executable.parent.parent / "oracle_owner.py"
         verifier = private(verifier)
-        openssl = Path("/usr/bin/openssl")
+        openssl = CONTEXT_OPENSSL
         require(
             digest(verifier) == trust["verifier_sha256"]
             and digest(policy_path) == trust["policy_sha256"]

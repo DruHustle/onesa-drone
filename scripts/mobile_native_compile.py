@@ -21,8 +21,9 @@ from scripts.ci_manifests import source_binding
 
 ROOT = Path(__file__).resolve().parents[1]
 MOBILE_PATH = Path("frontend/drone/mobile")
-EXPO_VERSION = "58.1.1"
-TEMPLATE_SHA256 = "055352125e3b570b48ba51915c9e76a795601d2e6eee0ef0ef356f5627abc078"
+EXPO_VERSION = "58.1.3"
+REACT_NATIVE_VERSION = "0.88.2"
+TEMPLATE_SHA256 = "aa850cf5a21855637e8c5c4ca33d517c841b8f1664a5888e8dd0e1ec02369c32"
 GRADLE_VERSION = "9.4.1"
 GRADLE_NETWORK_TIMEOUT_MS = 60000
 # https://services.gradle.org/distributions/gradle-9.4.1-bin.zip.sha256
@@ -85,7 +86,7 @@ def locked_inputs(mobile):
     dependencies = package["dependencies"]
     require(lock["lockfileVersion"] == 3 and lock["packages"][""]["dependencies"] == dependencies,
             "Mobile dependency lock differs")
-    require(dependencies.get("expo") == EXPO_VERSION and dependencies.get("react-native") == "0.88.1",
+    require(dependencies.get("expo") == EXPO_VERSION and dependencies.get("react-native") == REACT_NATIVE_VERSION,
             "Native toolchain requires an explicit reviewed SDK update")
     for name, version in dependencies.items():
         require(re.fullmatch(r"[0-9]+\.[0-9]+\.[0-9]+", version), "Exact mobile dependency version required")
@@ -99,7 +100,10 @@ def locked_inputs(mobile):
             and expo["extra"]["hardwareFlightEnabled"] is False and expo["extra"]["simulationOnly"] is True,
             "Native compilation requires the reviewed simulation-only app configuration")
     template = mobile / "node_modules/expo/template.tgz"
-    require(file_record(template, 1024 * 1024)["sha256"] == TEMPLATE_SHA256, "Locked Expo template differs")
+    installed_template_sha = file_record(template, 1024 * 1024)["sha256"]
+    require(installed_template_sha == TEMPLATE_SHA256,
+            "Locked Expo template differs; public Expo template sha256 observed "
+            + installed_template_sha + " (qualification refused until the reviewed pin is updated)")
     versions = tomllib.loads(regular_bytes(
         mobile / "node_modules/react-native/gradle/libs.versions.toml", 64 * 1024,
     ).decode())["versions"]

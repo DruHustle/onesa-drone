@@ -118,7 +118,9 @@ class RollbackContainerTests(unittest.TestCase):
     def setUp(self):
         self.temp = tempfile.TemporaryDirectory(dir="/root" if os.getuid() == 0 else None)
         self.addCleanup(self.temp.cleanup)
-        self.folder = Path(self.temp.name)
+        # Canonicalize the OS-provided temp root before creating fixtures.
+        # Every owned child still passes the same link and mode checks.
+        self.folder = Path(self.temp.name).resolve()
         self.operation = str(uuid4())
         self.image = "sha256:" + "a" * 64
         self.daemon = Daemon()
@@ -374,9 +376,12 @@ class RollbackContainerTests(unittest.TestCase):
         item.cidfile.write_text("f" * 64)
         with self.assertRaisesRegex(ValueError, "CID_CHANGED"):
             custody.cleanup_owned([item], self.operation)
-        item.cidfile.unlink()
-        item.cidfile.write_text(item.cid + "\n")
-        item.cidfile.chmod(0o600)
+        # Replace the file while the original still exists: deleting it first lets the
+        # filesystem hand the same inode number straight back (ext4 often does).
+        replacement = item.cidfile.with_suffix(".replacement")
+        replacement.write_text(item.cid + "\n")
+        replacement.chmod(0o600)
+        os.replace(replacement, item.cidfile)
         with self.assertRaisesRegex(ValueError, "CID_CHANGED"):
             custody.cleanup_owned([item], self.operation)
         self.assertFalse(self.daemon.removed)
