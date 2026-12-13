@@ -305,6 +305,17 @@ final class AccountTests: XCTestCase {
         observed("reconnect-visible", app.staticTexts["Reconnect to verify your Onesa account, or sign out to use the device planner."].exists)
         // The app's fixed notices for a session it could not establish or keep,
         // and for a network, timeout or unexpected failure it must not show raw.
+        // Which screen or overlay holds the app: its account panel, the planner,
+        // a system prompt or alert, or a React Native development error overlay.
+        observed("account-heading-visible", app.staticTexts["Onesa account"].exists)
+        observed("planner-account-entry-visible", app.buttons["Onesa account"].exists)
+        observed("open-planner-visible", app.buttons["Open my field planner"].exists)
+        observed("app-alert-visible", app.alerts.firstMatch.exists)
+        observed("app-sheet-visible", app.sheets.firstMatch.exists)
+        observed("springboard-alert-visible", springboard.alerts.firstMatch.exists)
+        observed("password-save-visible", passwordSavePrompt() != nil)
+        observed("dev-error-overlay-visible", app.staticTexts.matching(NSPredicate(
+            format: "label IN %@", ["Render Error", "Uncaught Error", "Console Error", "Syntax Error"])).firstMatch.exists)
         observed("session-establish-failed-visible", app.staticTexts["Drone could not establish a session."].exists)
         observed("session-store-failed-visible", app.staticTexts["This device could not keep your Onesa sign-in. Sign in again."].exists)
         observed("account-timeout-visible", app.staticTexts["Onesa did not answer in time. Try again."].exists)
@@ -358,6 +369,21 @@ final class AccountTests: XCTestCase {
             RunLoop.current.run(until: Date().addingTimeInterval(0.25))
         } while Date() < deadline
         return false
+    }
+
+    // iOS's offer to keep a password just submitted in the sign-in sheet: a
+    // "Not Now" action beside password wording. Returns that decline action.
+    // The product shows neither, so no product control can match.
+    @MainActor private func passwordSavePrompt() -> XCUIElement? {
+        let wording = NSPredicate(format: "label CONTAINS[c] %@", "password")
+        for owner in [app, springboard, authSheet] where owner.state != .notRunning {
+            let notNow = owner.buttons["Not Now"].firstMatch
+            guard notNow.exists,
+                  owner.buttons.matching(wording).firstMatch.exists ||
+                    owner.staticTexts.matching(wording).firstMatch.exists else { continue }
+            return notNow
+        }
+        return nil
     }
 
     @MainActor private func browserConsentAlert() -> XCUIElement? {
@@ -894,7 +920,19 @@ final class AccountTests: XCTestCase {
             try await login(role, in: web, factor: factor, remember: true)
         }
         let identity = app.staticTexts.matching(NSPredicate(format: "label CONTAINS %@", address)).firstMatch
-        let returned = waitFor({ identity.exists }, seconds: 45)
+        // After a password is submitted in the sign-in sheet, iOS may offer to
+        // save it. That prompt is modal and hides the app's account screen from
+        // XCTest. Decline it once; the wait must still find the returned account.
+        var declinedPasswordSave = false
+        let returned = waitFor({
+            if identity.exists { return true }
+            if !declinedPasswordSave, let notNow = self.passwordSavePrompt() {
+                notNow.tap()
+                declinedPasswordSave = true
+                self.checkpoint("password-save-declined")
+            }
+            return identity.exists
+        }, seconds: 45)
         if !returned { browserFailureState() }
         _ = try XCTUnwrap(returned ? identity : nil, "OS callback returned the requested account")
         checkpoint("identity-returned")

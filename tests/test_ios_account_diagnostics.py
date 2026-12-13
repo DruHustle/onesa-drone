@@ -128,10 +128,11 @@ ONESA_ACCOUNT_ISSUE admin:cold:hit-point-unavailable:tolerated
 ONESA_ACCOUNT_ISSUE admin:cold:element-not-found:recorded
 ONESA_ACCOUNT_ISSUE admin:cold:hit-point-unavailable:private
 ONESA_ACCOUNT_CHECKPOINT admin:cold:account-screen-ready
+ONESA_ACCOUNT_CHECKPOINT admin:cold:password-save-declined
 Test Case '-[OnesaDroneSimulatorUI.AccountTests testPortalSignInAndSystemCallback]' passed (600.000 seconds).
 """)
         self.assertEqual(result["checkpoints"], ["admin:cold:start", "admin:cold:poll-issue-tolerated",
-                                                 "admin:cold:account-screen-ready"])
+                                                 "admin:cold:account-screen-ready", "admin:cold:password-save-declined"])
         self.assertEqual(result["checkpoint_seconds"], {"admin:cold:poll-issue-tolerated": 315})
         self.assertEqual(result["xctest_timeline"], [
             {"event": "issue-snapshot-failed:tolerated", "after": "admin:cold:start", "at": 315},
@@ -307,7 +308,9 @@ ONESA_ACCOUNT_STATE person@example.test:cold:app-foreground
                  "portal-unavailable-visible", "browser-trust-error-visible", "browser-network-error-visible",
                  "portal-protocol-error-visible", "portal-proxy-unavailable-visible", "portal-redirect-rejected-visible",
                  "session-establish-failed-visible", "session-store-failed-visible", "account-timeout-visible",
-                 "account-unexpected-visible"]
+                 "account-unexpected-visible", "account-heading-visible", "planner-account-entry-visible",
+                 "open-planner-visible", "app-alert-visible", "app-sheet-visible", "springboard-alert-visible",
+                 "password-save-visible", "dev-error-overlay-visible"]
         text = "\n".join(f"ONESA_ACCOUNT_STATE member:cold:{flag}" for flag in flags)
         result = summarize(text + "\nONESA_ACCOUNT_STATE member:cold:reconnect-visible private-account")
         self.assertEqual(result["observed_states"], [f"member:cold:{flag}" for flag in flags])

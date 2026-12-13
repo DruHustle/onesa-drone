@@ -80,6 +80,18 @@ automation issue) as "not yet" for that poll, up to six per test. Each prints th
 the read took and must still observe its state before its deadline. Issues outside
 a predicate, and every other kind, still fail the test.
 
+On another hosted run, the member's cold sign-in completed its code exchange.
+The app then stayed in the foreground for 45 seconds without its account screen:
+no sign-in button, no notice and no returned account were visible to XCTest. A modal
+iOS prompt to save the password just submitted in the sign-in sheet hides the app
+this way. While waiting for the returned account, the test therefore declines
+that prompt once ("Not Now", only beside password wording; the product shows
+neither) and prints the `password-save-declined` checkpoint. The wait must still
+find the account. A failed wait now also reports which screen or overlay held the
+app, as fixed names: the account heading, the planner's account entry, "Open my
+field planner", an app or SpringBoard alert, an app sheet, the password prompt, or a
+React Native development error overlay.
+
 The administrator's cold account step has failed differently on hosted runners:
 about two seconds after its first fixture read began, xcodebuild restarted the test
 runner, with no account test source line and no tolerated stall. That is a runner

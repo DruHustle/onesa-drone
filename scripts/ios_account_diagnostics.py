@@ -10,7 +10,7 @@ from pathlib import Path
 PHASES = (
     r"(start|account-screen-ready|start-receipt-requested|sign-in-touch-requested|sign-in-tapped|"
     r"consent-tapped|consent-retried|consent-dismissed|portal-page-served|portal-session-reused|portal-page-not-served|browser-wait-failed|browser-ready|credentials-filled|mfa-visible|submitted|"
-    r"unexpected-credential-route|interaction-not-observed|fixture-read-retried|ui-query-stalled|poll-issue-tolerated|retry-visible-form-touch|retry-unobserved-start-touch|"
+    r"unexpected-credential-route|interaction-not-observed|fixture-read-retried|ui-query-stalled|poll-issue-tolerated|password-save-declined|retry-visible-form-touch|retry-unobserved-start-touch|"
     r"identity-returned|private-planner-open|keychain-restored|central-logout)"
 )
 
@@ -114,6 +114,8 @@ def summarize(text):
         r"portal-protocol-error-visible|portal-proxy-unavailable-visible|portal-redirect-rejected-visible|"
         r"session-rejected-visible|cancelled-visible|invalid-start-visible|network-failure-visible|timeout-failure-visible|tls-failure-visible|"
         r"session-establish-failed-visible|session-store-failed-visible|account-timeout-visible|account-unexpected-visible|"
+        r"account-heading-visible|planner-account-entry-visible|open-planner-visible|app-alert-visible|app-sheet-visible|"
+        r"springboard-alert-visible|password-save-visible|dev-error-overlay-visible|"
         r"app-webview-visible|browser-webview-visible|email-field-visible)(?=\r?$)", text, re.MULTILINE
     ):
         value = f"{role}:{state}:{flag}"
