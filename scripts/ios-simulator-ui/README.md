@@ -61,6 +61,14 @@ checkpoints distinguish a retained OS prompt from a missing issuer form.
 Preparation refreshes both copied XCTest sources even when the generated native
 target already exists, so repeated local qualification runs use current helpers.
 
+After sign-in, the browser callback and stored-session verification have separate
+45-second windows. The foreground app shows a disabled `Check connection` while
+still contacting Onesa only after saving the exchanged session. This observable
+step records `session-verifying` and allows the three account reads and two
+backoffs to finish (up to 40.5 seconds). Fast responses can go straight to the
+expected identity. A busy sign-in alone cannot extend the browser wait. The test
+still requires the requested identity, role, private planner and Keychain relaunch.
+
 WebKit may expose an embedded authentication form outside the first web view,
 with HTML labels as neighbouring text nodes. The account suite checks all active
 browser surfaces and accepts an owning-app form only while the Safari service is

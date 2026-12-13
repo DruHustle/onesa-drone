@@ -14,7 +14,7 @@ def summarize(text):
         r"(start|account-screen-ready|start-receipt-requested|sign-in-touch-requested|sign-in-tapped|"
         r"consent-tapped|consent-retried|consent-dismissed|browser-wait-failed|browser-ready|credentials-filled|mfa-visible|submitted|"
         r"unexpected-credential-route|interaction-not-observed|retry-visible-form-touch|retry-unobserved-start-touch|"
-        r"identity-returned|private-planner-open|keychain-restored|central-logout)(?![\w-])", text
+        r"session-verifying|identity-returned|private-planner-open|keychain-restored|central-logout)(?![\w-])", text
     ):
         value = f"{role}:{state}:{phase}"
         if value not in checkpoints:

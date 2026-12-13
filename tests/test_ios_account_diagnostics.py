@@ -32,6 +32,20 @@ ONESA_ACCOUNT_CHECKPOINT admin:warm:https://private.invalid
             "account_test_source_lines": [53],
         })
 
+    def test_verification_progress_is_distinct_from_returned_identity(self):
+        result = summarize("""
+ONESA_ACCOUNT_CHECKPOINT member:cold:submitted
+ONESA_ACCOUNT_CHECKPOINT member:cold:session-verifying
+ONESA_ACCOUNT_CHECKPOINT member:cold:session-verifying
+ONESA_ACCOUNT_CHECKPOINT admin:warm:session-verifying-extra
+ONESA_ACCOUNT_CHECKPOINT admin:warm:session-verifying
+ONESA_ACCOUNT_CHECKPOINT admin:warm:identity-returned
+""")
+        self.assertEqual(result["checkpoints"], [
+            "member:cold:submitted", "member:cold:session-verifying",
+            "admin:warm:session-verifying", "admin:warm:identity-returned",
+        ])
+
     def test_build_failure_is_distinct_from_account_assertion(self):
         result = summarize("/private/source.swift:10:3: error: secret\n** TEST BUILD FAILED **")
         self.assertEqual(result["categories"], ["test-build-failed", "compiler-error"])

@@ -570,6 +570,19 @@ final class AccountTests: XCTestCase {
         return nil
     }
 
+    @MainActor private func verifyingStoredSession() -> Bool {
+        // Login starts unlocked. Only after the exchange and Keychain write does
+        // AccountHome lock while still working. Neither the browser nor a final
+        // reconnect prompt (enabled Check connection) qualifies for this phase.
+        let checking = app.buttons.matching(NSPredicate(
+            format: "label == %@ AND enabled == NO", "Check connection"
+        )).firstMatch
+        guard app.state == .runningForeground, checking.exists,
+              app.staticTexts["Contacting Onesa…"].exists else { return false }
+        checkpoint("session-verifying")
+        return true
+    }
+
     @MainActor private func signIn(_ role: String, warm: Bool, factor: String) async throws {
         scenario = role + (warm ? ":warm" : ":cold")
         checkpoint("start")
@@ -629,16 +642,16 @@ final class AccountTests: XCTestCase {
             }
         }
         _ = try XCTUnwrap(observed == previous + 1 ? true : nil, "Exactly one real native sign-in request")
+        let identity = app.staticTexts.matching(NSPredicate(format: "label CONTAINS %@", address)).firstMatch
+        let openPlanner = app.buttons["Open my field planner"]
+        let callback: Bool
         if warm {
             let reuse = "Continue as " + address
-            let returned = app.buttons["Open my field planner"]
-            let reused = awaitBrowser {
-                if returned.exists { return true }
+            callback = awaitBrowser {
+                if openPlanner.exists || self.verifyingStoredSession() { return true }
                 if let web = self.inSheet(reuse, browserOnly: true) { web.buttons[reuse].tap() }
-                return returned.exists
+                return openPlanner.exists
             }
-            if !reused { browserFailureState() }
-            XCTAssertTrue(reused, "Reused active Portal session without entering credentials")
         } else {
             let browserReady = awaitBrowser { self.inSheet("Email address", browserOnly: true, readyForInput: true) != nil }
             if !browserReady { browserFailureState() }
@@ -646,17 +659,19 @@ final class AccountTests: XCTestCase {
             let web = try XCTUnwrap(inSheet("Email address", browserOnly: true, readyForInput: true))
             checkpoint("browser-ready")
             try await login(role, in: web, factor: factor, remember: true)
+            callback = waitFor({ identity.exists || verifyingStoredSession() })
         }
-        let identity = app.staticTexts.matching(NSPredicate(format: "label CONTAINS %@", address)).firstMatch
-        let returned = identity.waitForExistence(timeout: 45)
+        // Keep the browser deadline. After callback, allow verification its own
+        // window for three 12 s reads and the 1.5 s and 3 s backoffs.
+        let returned = callback && waitFor({ identity.exists && (!warm || openPlanner.exists) }, seconds: 45)
         if !returned { browserFailureState() }
+        if warm { XCTAssertTrue(returned, "Reused active Portal session without entering credentials") }
         _ = try XCTUnwrap(returned ? identity : nil, "OS callback returned the requested account")
         checkpoint("identity-returned")
         let assigned = role == "admin" ? "Portal administrator" : "Fixture workspace · operator"
         XCTAssertTrue(app.staticTexts[assigned].exists, "Expected account authority")
         // Establish the private planner and its identity before destroying the process.
         // The profile header can render while the native callback sheet is still dismissing.
-        let openPlanner = app.buttons["Open my field planner"]
         let privatePlanner = app.buttons[address]
         let canOpenPlanner = waitFor({ openPlanner.exists && openPlanner.isEnabled && openPlanner.isHittable })
         if !canOpenPlanner { browserFailureState() }
