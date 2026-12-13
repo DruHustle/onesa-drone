@@ -1,10 +1,10 @@
 # iOS device archive and public distribution
 
-Drone's bundle identifier is `eu.onesa.drone`. The separate iOS device-release check builds the `OnesaDrone` Release scheme with the `iphoneos` SDK for a generic physical arm64 device. It verifies the Mach-O platform, app identity, embedded JavaScript bundle and absence of distribution signing. CI retains no archive or IPA, and requires no Apple signing identity. The existing simulator job remains separate.
+Drone's bundle identifier is `onesa.drone`. The separate iOS device-release check builds the `OnesaDrone` Release scheme with the `iphoneos` SDK for a generic physical arm64 device. It verifies the Mach-O platform, app identity, embedded JavaScript bundle and absence of distribution signing. CI retains no archive or IPA, and requires no Apple signing identity. The existing simulator job remains separate.
 
 ## Set up the owner release
 
-In the approved Apple Developer team, check Certificates, Identifiers & Profiles for the explicit `eu.onesa.drone` identifier. Register it if absent. In App Store Connect, add the matching iOS app record using the owner-selected name, primary language and SKU. Use the existing approved Apple Distribution identity and matching App Store provisioning profile, or have the authorized owner provision them for this app/team. Confirm that the owner has the distribution role and that the intended marketing version and build number are accepted for this record.
+In the approved Apple Developer team, check Certificates, Identifiers & Profiles for the explicit `onesa.drone` identifier. Register it if absent. In App Store Connect, add the matching iOS app record using the owner-selected name, primary language and SKU. Use the existing approved Apple Distribution identity and matching App Store provisioning profile, or have the authorized owner provision them for this app/team. Confirm that the owner has the distribution role and that the intended marketing version and build number are accepted for this record.
 
 On the approved Mac, use a clean checkout, the pinned Node/Expo dependencies and the release commit. Run the following from the repository root with a new build directory outside the checkout.
 
@@ -23,7 +23,7 @@ xcodebuild -workspace frontend/drone/mobile/ios/OnesaDrone.xcworkspace -scheme O
   -archivePath "$DRONE_IOS_BUILD_DIR/OnesaDrone.xcarchive" archive
 ```
 
-In Xcode Organizer, validate the archive and choose Distribute App → App Store Connect. For a repeatable command-line upload or export, retain the owner-approved ExportOptions plist privately with the release records. Select method `app-store-connect`, the matching `teamID`, and the signing style used to create the archive. For manual signing, use the matching distribution certificate and a `provisioningProfiles` entry for `eu.onesa.drone`. Choose `destination=upload` to upload the archive or `destination=export` for a private signed IPA. The supported keys for the installed Xcode version appear under `xcodebuild -help`.
+In Xcode Organizer, validate the archive and choose Distribute App → App Store Connect. For a repeatable command-line upload or export, retain the owner-approved ExportOptions plist privately with the release records. Select method `app-store-connect`, the matching `teamID`, and the signing style used to create the archive. For manual signing, use the matching distribution certificate and a `provisioningProfiles` entry for `onesa.drone`. Choose `destination=upload` to upload the archive or `destination=export` for a private signed IPA. The supported keys for the installed Xcode version appear under `xcodebuild -help`.
 
 ```sh
 xcodebuild -exportArchive -archivePath "$DRONE_IOS_BUILD_DIR/OnesaDrone.xcarchive" \

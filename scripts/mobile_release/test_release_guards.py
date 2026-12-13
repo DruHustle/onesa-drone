@@ -15,6 +15,24 @@ import source_guard
 import upload
 
 
+class ProductIdentityTests(unittest.TestCase):
+    def test_release_uses_only_the_approved_product_and_identifier(self):
+        config = release.load_config()
+        self.assertEqual(config["appId"], "onesa.drone")
+        self.assertEqual(config["repository"], "DruHustle/onesa-drone")
+        release.source_version(config)
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            manifest = root / ".github/mobile-release.json"
+            manifest.parent.mkdir()
+            for change in ({"appId": "eu." + config["appId"]}, {"appId": "onesa.other"},
+                           {"appId": config["appId"] + ".bench"}, {"repository": "DruHustle/other"}):
+                with self.subTest(change=change):
+                    manifest.write_text(json.dumps({**config, **change}))
+                    with self.assertRaisesRegex(ValueError, "Unexpected mobile release identity"):
+                        release.load_config(root)
+
+
 class SourceGuardTests(unittest.TestCase):
     def setUp(self):
         self.directory = tempfile.TemporaryDirectory()
@@ -172,7 +190,120 @@ class PackagedPayloadTests(unittest.TestCase):
             with self.assertRaises(ValueError):
                 release.inspect_ios_payload(app, {"framework": "expo"})
             (app / "main.jsbundle").write_bytes(b"synthetic hermes payload")
+            with self.assertRaisesRegex(ValueError, "origin missing"):
+                release.inspect_ios_payload(app, {"framework": "expo"})
+            (app / "main.jsbundle").write_bytes(b"synthetic https://drone.onesa.eu payload")
             release.inspect_ios_payload(app, {"framework": "expo"})
+
+    def test_android_payload_fails_before_signing_on_empty_or_unrelated_app(self):
+        config = release.load_config()
+        record = {"version": "1.0.2", "buildNumber": "9"}
+        manifest = (
+            '<manifest xmlns:android="http://schemas.android.com/apk/res/android" '
+            'package="' + config["appId"] + '" android:versionName="1.0.2" android:versionCode="9">'
+            '<uses-sdk android:targetSdkVersion="36"/><application/></manifest>'
+        ).encode()
+        with tempfile.TemporaryDirectory() as directory, patch.dict(release.os.environ, {"BUNDLETOOL_JAR": "fixture"}):
+            bundle = Path(directory) / "fixture.aab"
+            for payload, reason in [(b"", "Standalone JavaScript missing"), (b"unrelated", "origin missing"),
+                                    (b"https://drone.onesa.eu", "ARM64 native payload missing")]:
+                with self.subTest(reason=reason), release.zipfile.ZipFile(bundle, "w") as archive:
+                    archive.writestr("base/assets/index.android.bundle", payload)
+                with patch("release.command", return_value=manifest), self.assertRaisesRegex(ValueError, reason):
+                    release.inspect_aab(bundle, config, record, unsigned=True)
+
+    def test_validation_needs_current_main_checks_and_never_uses_store_credentials(self):
+        sha = "b" * 40
+        with patch("sys.argv", ["release", "validate", "--source-sha", sha]), \
+                patch("release.check_source") as check, patch("release.preflight") as preflight, \
+                patch("release.write_context") as prepare, patch("upload.upload") as upload:
+            release.main()
+            check.assert_called_once_with(release.load_config(), sha)
+            preflight.assert_not_called()
+            prepare.assert_not_called()
+            upload.assert_not_called()
+            check.side_effect = ValueError("unsuccessful CI")
+            with self.assertRaisesRegex(ValueError, "unsuccessful CI"):
+                release.main()
+
+    def test_only_publication_shares_the_original_release_queue(self):
+        workflow = (release.ROOT / ".github/workflows/mobile-internal-release.yml").read_text()
+        group = next(line for line in workflow.splitlines() if line.startswith("  group: "))
+        self.assertIn("github.event_name == 'workflow_dispatch' && inputs.platform != 'validate' && ", group)
+        self.assertIn("format('mobile-internal-{0}', github.repository) || ", group)
+        self.assertIn("format('mobile-check-{0}-{1}', github.event_name, github.ref)", group)
+        self.assertIn("cancel-in-progress: ${{ github.event_name == 'pull_request' }}", workflow)
+
+    def test_dispatch_defaults_to_validation_and_publication_requires_a_build_number(self):
+        workflow = (release.ROOT / ".github/workflows/mobile-internal-release.yml").read_text()
+        self.assertIn("options: [validate, both, android, ios, android-console]\n        default: validate", workflow)
+        self.assertIn("inputs.platform == 'validate'", workflow)
+        self.assertIn("inputs.platform != 'validate'", workflow)
+        qualify = workflow.split("  qualify:", 1)[1].split("\n  android:", 1)[0]
+        self.assertNotIn("secrets.", qualify)
+        self.assertIn("(inputs.platform == 'both' || inputs.platform == 'ios')", workflow)
+        self.assertEqual(workflow.count("(inputs.platform == 'both' || inputs.platform == 'android' || inputs.platform == 'android-console')"), 2)
+        with patch("sys.argv", ["release", "source", "--source-sha", "b" * 40]), \
+                patch("release.check_source"), self.assertRaises(ValueError):
+            release.main()
+
+    def test_console_path_keeps_signing_inputs_and_never_selects_publisher(self):
+        env = {name: "synthetic" for name in release.SECRET_NAMES["android"] + release.VARIABLE_NAMES["android"]}
+        env.pop("GOOGLE_PLAY_SERVICE_ACCOUNT_JSON")
+        env["ANDROID_PLAY_UPLOAD_CERT_SHA256"] = "ab" * 32
+        release.preflight("android", env, signing_only=True)
+        with self.assertRaisesRegex(ValueError, "GOOGLE_PLAY_SERVICE_ACCOUNT_JSON"):
+            release.preflight("android", env)
+        with self.assertRaisesRegex(ValueError, "Android-only"):
+            release.preflight("ios", env, signing_only=True)
+        for name in env:
+            with self.subTest(name=name), self.assertRaises(ValueError):
+                release.preflight("android", {**env, name: ""}, signing_only=True)
+        workflow = (release.ROOT / ".github/workflows/mobile-internal-release.yml").read_text()
+        steps = workflow.split("\n  android:", 1)[1].split("\n  ios:", 1)[0].split("\n      - ")[1:]
+        provider = [step for step in steps if "GOOGLE_PLAY_SERVICE_ACCOUNT_JSON" in step]
+        self.assertEqual(len(provider), 2)
+        for step in provider:
+            self.assertIn("if: inputs.platform == 'both' || inputs.platform == 'android'\n", step)
+        self.assertIn("if: success() || (always() && inputs.platform != 'android-console')", workflow)
+        self.assertIn("release.py console --platform android", workflow)
+
+    def test_console_checks_signed_receipt_digest_and_current_source_without_upload(self):
+        config = release.load_config()
+        record = {"sourceSha": "a" * 40, "appId": config["appId"], "version": "0.1.0", "buildNumber": "2"}
+        signer = "ab" * 32
+        with tempfile.TemporaryDirectory() as directory, patch.dict(os.environ, {"ANDROID_PLAY_UPLOAD_CERT_SHA256": signer}), \
+                patch("release.check_source") as check, patch("release.source_guard.verify", return_value="source"), \
+                patch("upload.upload") as upload:
+            work = Path(directory)
+            (work / "artifacts").mkdir()
+            bundle = work / "artifacts/upload.aab"
+            bundle.write_bytes(b"fixture")
+            receipt = {**record, "platform": "android", "distribution": "signed-not-uploaded",
+                       "signerSha256": signer, "preparedSourceSha256": "source", "artifactSha256": release.sha256(bundle)}
+            path = work / "artifacts/receipt.json"
+            path.write_text(json.dumps(receipt))
+            release.verify_console_bundle(config, record, work)
+            check.assert_called_once_with(config, record["sourceSha"], work=work)
+            for key in receipt:
+                path.write_text(json.dumps({**receipt, key: "different"}))
+                with self.subTest(key=key), self.assertRaisesRegex(ValueError, "receipt changed"):
+                    release.verify_console_bundle(config, record, work)
+            path.write_text(json.dumps(receipt))
+            bundle.write_bytes(b"changed")
+            with self.assertRaisesRegex(ValueError, "receipt changed"):
+                release.verify_console_bundle(config, record, work)
+            upload.assert_not_called()
+
+    def test_only_the_main_apps_release_signing_is_cleared_before_dsl_lock(self):
+        build = (release.ROOT / "scripts/mobile_release/build.sh").read_text()
+        init = build.split("<<'GRADLE'", 1)[1].split("\nGRADLE", 1)[0]
+        self.assertIn("gradle.parent == null", init)
+        self.assertIn("project.path == ':app'", init)
+        self.assertIn("withPlugin('com.android.application')", init)
+        self.assertIn("finalizeDsl", init)
+        self.assertIn("dsl.buildTypes.getByName('release').signingConfig = null", init)
+        self.assertNotIn("signingConfig =", init.split("gradle.projectsEvaluated {", 1)[1])
 
 
 class ExactProductCITests(unittest.TestCase):
@@ -181,6 +312,34 @@ class ExactProductCITests(unittest.TestCase):
         self.config = {"repository": "DruHustle/fixture", "requiredChecks": ["verify", "native"]}
         self.env = {"GITHUB_TOKEN": "synthetic-read-only-token", "GITHUB_RUN_ID": "99"}
         self.checks = [self.check("verify", 1), self.check("native", 2)]
+        self.ref = {"ref": "refs/heads/main", "object": {"type": "commit", "sha": self.sha}}
+        reader = patch("ci_gate.read_repository", return_value=self.ref)
+        self.read_main = reader.start()
+        self.addCleanup(reader.stop)
+
+    def test_main_requires_exact_ref_and_commit_after_independent_ci(self):
+        for result in (
+            None,
+            {},
+            {**self.ref, "ref": "refs/heads/staging"},
+            {**self.ref, "object": None},
+            {**self.ref, "object": {"type": "tag", "sha": self.sha}},
+            {**self.ref, "object": {"type": "commit", "sha": "b" * 40}},
+        ):
+            with self.subTest(result=result), self.assertRaisesRegex(ValueError, "current main"):
+                self.read_main.return_value = result
+                ci_gate.verify(self.config, self.sha, self.env, call=self.call)
+
+    def test_no_anonymous_fallback_if_private_github_access_is_missing(self):
+        with self.assertRaisesRegex(ValueError, "Read-only GitHub"):
+            ci_gate.verify(self.config, self.sha, {**self.env, "GITHUB_TOKEN": ""}, call=self.call)
+        self.read_main.assert_not_called()
+        self.read_main.side_effect = ValueError("Access denied")
+        with self.assertRaisesRegex(ValueError, "Access denied"):
+            ci_gate.verify(self.config, self.sha, self.env, call=self.call)
+        self.read_main.assert_called_once_with(
+            self.config["repository"], "git/ref/heads/main", self.env["GITHUB_TOKEN"]
+        )
 
     def check(self, name, identifier):
         return {"name": name, "id": identifier, "head_sha": self.sha, "app": {"id": 15368, "slug": "github-actions"},
@@ -235,6 +394,24 @@ class UnknownAppleOutcomeTests(unittest.TestCase):
         self.assertNotIn("synthetic-secret", str(caught.exception))
         self.assertNotIn("no upload completed", str(caught.exception))
 
+    def test_altool_help_handles_both_streams_without_signing_environment(self):
+        for stdout, stderr in [(b"--p8-file-path <path>", b""), (b"", b"  --p8-file-path=PATH")]:
+            with patch.dict(os.environ, {"APP_STORE_CONNECT_PRIVATE_KEY": "synthetic"}), \
+                 patch("upload.subprocess.run", return_value=subprocess.CompletedProcess(
+                     [], 0, stdout, stderr)) as run:
+                upload.require_altool_key_path(upload.altool_help())
+                self.assertNotIn("APP_STORE_CONNECT_PRIVATE_KEY", run.call_args.kwargs["env"])
+
+    def test_altool_rejects_missing_partial_failed_and_oversized_help(self):
+        for streams in [(b"", b""), (b"--p8-file-", b"path"), (b"--p8-file-path-extra", b"")]:
+            with self.assertRaises(ValueError):
+                upload.require_altool_key_path(streams)
+        for result in [subprocess.CompletedProcess([], 1, b"--p8-file-path", b"synthetic"),
+                       subprocess.CompletedProcess([], 0, b"", b"x" * 262145)]:
+            with patch("upload.subprocess.run", return_value=result), self.assertRaises(ValueError) as caught:
+                upload.altool_help()
+            self.assertNotIn("synthetic", str(caught.exception))
+
     def test_altool_nonzero_timeout_and_interrupt_are_unknown_without_retry(self):
         record = {"appId": "com.onesa.pasofi", "version": "1.2.3", "buildNumber": "17"}
         env = {"APP_STORE_CONNECT_KEY_ID": "SYNTHETIC1", "APP_STORE_CONNECT_ISSUER_ID": "synthetic",
@@ -244,7 +421,8 @@ class UnknownAppleOutcomeTests(unittest.TestCase):
                 private = Path(directory)
                 with patch.dict(os.environ, env), patch("upload.apple_token", return_value=("synthetic", private / "key.p8")), \
                      patch("upload.verify_apple_destination"), patch("upload.request", return_value={"data": []}), \
-                     patch("upload.command", side_effect=[b"--p8-file-path", b"", error]) as command, \
+                     patch("upload.altool_help", return_value=(b"", b"--p8-file-path")), \
+                     patch("upload.command", side_effect=[b"", error]) as command, \
                      self.assertRaisesRegex(ValueError, "Apple upload response unknown") as caught:
                     upload.upload_apple(record, private / "fixture.ipa", private)
                 self.assertNotIn("synthetic-secret", str(caught.exception))

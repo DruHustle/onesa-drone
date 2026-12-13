@@ -52,9 +52,9 @@ def payload_hash(apk):
 
 
 def release_version(badging):
-    match = re.search(r"^package: name='eu\.onesa\.drone' versionCode='([1-9][0-9]*)' versionName='([0-9]+\.[0-9]+\.[0-9]+)'", badging, re.M)
+    match = re.search(r"^package: name='onesa\.drone' versionCode='([1-9][0-9]*)' versionName='([0-9]+\.[0-9]+\.[0-9]+)'", badging, re.M)
     native.require(match and not re.search(r"^application-debuggable\s*$", badging, re.M),
-                   "A non-debuggable eu.onesa.drone release is required")
+                   "A non-debuggable onesa.drone release is required")
     return {"versionCode": int(match[1]), "versionName": match[2]}
 
 
