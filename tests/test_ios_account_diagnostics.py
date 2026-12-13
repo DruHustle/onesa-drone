@@ -115,6 +115,32 @@ Test Case '-[OnesaDroneSimulatorUI.AccountTests testPortalSignInAndSystemCallbac
                           for n in range(40))
         self.assertEqual(len(summarize(many)["xctest_timeline"]), 16)
 
+    def test_tolerated_element_read_issues_keep_their_fixed_kind_and_checkpoint(self):
+        result = summarize("""
+Test Case '-[OnesaDroneSimulatorUI.AccountTests testPortalSignInAndSystemCallback]' started.
+ONESA_ACCOUNT_CHECKPOINT admin:cold:start
+    t =   315.20s Checking existence of `"private@example.test" Button`
+ONESA_ACCOUNT_ISSUE admin:cold:snapshot-failed:tolerated
+ONESA_ACCOUNT_CHECKPOINT admin:cold:poll-issue-tolerated
+ONESA_ACCOUNT_CHECKPOINT_AT admin:cold:poll-issue-tolerated:315
+    t =   316.40s Checking hittability of private
+ONESA_ACCOUNT_ISSUE admin:cold:hit-point-unavailable:tolerated
+ONESA_ACCOUNT_ISSUE admin:cold:element-not-found:recorded
+ONESA_ACCOUNT_ISSUE admin:cold:hit-point-unavailable:private
+ONESA_ACCOUNT_CHECKPOINT admin:cold:account-screen-ready
+Test Case '-[OnesaDroneSimulatorUI.AccountTests testPortalSignInAndSystemCallback]' passed (600.000 seconds).
+""")
+        self.assertEqual(result["checkpoints"], ["admin:cold:start", "admin:cold:poll-issue-tolerated",
+                                                 "admin:cold:account-screen-ready"])
+        self.assertEqual(result["checkpoint_seconds"], {"admin:cold:poll-issue-tolerated": 315})
+        self.assertEqual(result["xctest_timeline"], [
+            {"event": "issue-snapshot-failed:tolerated", "after": "admin:cold:start", "at": 315},
+            {"event": "issue-hit-point-unavailable:tolerated", "after": "admin:cold:poll-issue-tolerated", "at": 316},
+            {"event": "issue-element-not-found:recorded", "after": "admin:cold:poll-issue-tolerated", "at": 316},
+        ])
+        self.assertNotIn("private", json.dumps(result))
+        self.assertNotIn("@", json.dumps(result))
+
     def test_build_failure_is_distinct_from_account_assertion(self):
         result = summarize("/private/source.swift:10:3: error: secret\n** TEST BUILD FAILED **")
         self.assertEqual(result["categories"], ["test-build-failed", "compiler-error"])
@@ -279,7 +305,9 @@ ONESA_ACCOUNT_STATE person@example.test:cold:app-foreground
         flags = ["interrupted-visible", "callback-unconfirmed-visible", "invalid-account-visible", "reconnect-visible",
                  "issuer-form-context-visible", "browser-text-field-visible", "portal-loading-visible", "portal-sign-in-visible",
                  "portal-unavailable-visible", "browser-trust-error-visible", "browser-network-error-visible",
-                 "portal-protocol-error-visible", "portal-proxy-unavailable-visible", "portal-redirect-rejected-visible"]
+                 "portal-protocol-error-visible", "portal-proxy-unavailable-visible", "portal-redirect-rejected-visible",
+                 "session-establish-failed-visible", "session-store-failed-visible", "account-timeout-visible",
+                 "account-unexpected-visible"]
         text = "\n".join(f"ONESA_ACCOUNT_STATE member:cold:{flag}" for flag in flags)
         result = summarize(text + "\nONESA_ACCOUNT_STATE member:cold:reconnect-visible private-account")
         self.assertEqual(result["observed_states"], [f"member:cold:{flag}" for flag in flags])

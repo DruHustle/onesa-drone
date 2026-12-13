@@ -119,13 +119,29 @@ final class AccountTests: XCTestCase {
     // same wait then found the screen. Tolerate up to three such stalls per test
     // without using up the wait they interrupted. Every wait must still observe
     // its expected state, and every other issue is recorded as before.
+    //
+    // A wait's predicate only reads element state; none contains an assertion.
+    // While a freshly launched React Native screen replaces its views, XCTest
+    // can also record "Failed to get matching snapshot" or a hittability or
+    // hit-point issue from inside such a read, even though the next poll finds
+    // the element. Treat up to six such issues per test, raised while a
+    // predicate is being evaluated, as "not yet" for that poll. The wait must
+    // still observe its state before its deadline, or its own assertion fails.
+    // Issues raised outside a predicate, and runtime warnings, are recorded as before.
     private let stallLock = NSLock()
     private var stalls = 0
-    private var stalledQueries: Int {
+    private var pollDepth = 0
+    private var pollIssues = 0
+    private var toleratedQueries: Int {
         stallLock.lock()
         defer { stallLock.unlock() }
-        return stalls
+        return stalls + pollIssues
     }
+
+    // Kinds XCTest raises from an element read. Every other kind is recorded.
+    private static let pollTolerable: Set<String> = [
+        "ui-query-timeout", "snapshot-failed", "hit-point-unavailable", "element-not-found", "assertion", "automation"
+    ]
 
     override func record(_ issue: XCTIssue) {
         let text = issue.compactDescription + " " + (issue.detailedDescription ?? "")
@@ -134,6 +150,11 @@ final class AccountTests: XCTestCase {
             kind = "ui-query-timeout"
         } else if text.contains("Failed to get matching snapshot") {
             kind = "snapshot-failed"
+        } else if text.localizedCaseInsensitiveContains("hittab") || text.localizedCaseInsensitiveContains("hit point") ||
+                    text.localizedCaseInsensitiveContains("activation point") {
+            kind = "hit-point-unavailable"
+        } else if text.contains("No matches found") || text.contains("Unable to find") {
+            kind = "element-not-found"
         } else {
             // Fixed names for XCTest's issue types; 102 and 103 are its runtime
             // and UI automation issues. Never publish the issue's own text.
@@ -141,19 +162,40 @@ final class AccountTests: XCTestCase {
                                         102: "runtime", 103: "automation"]
             kind = kinds[issue.type.rawValue] ?? "other"
         }
-        var tolerated = false
-        if kind == "ui-query-timeout" {
-            stallLock.lock()
-            tolerated = stalls < 3
-            if tolerated { stalls += 1 }
-            stallLock.unlock()
+        var stalled = false
+        var polled = false
+        stallLock.lock()
+        if kind == "ui-query-timeout" && stalls < 3 {
+            stalls += 1
+            stalled = true
+        } else if pollDepth > 0 && pollIssues < 6 && Self.pollTolerable.contains(kind) {
+            pollIssues += 1
+            polled = true
         }
+        stallLock.unlock()
+        let tolerated = stalled || polled
         publish("ONESA_ACCOUNT_ISSUE \(scenario):\(kind):\(tolerated ? "tolerated" : "recorded")")
         if tolerated {
-            checkpoint("ui-query-stalled")
+            checkpoint(stalled ? "ui-query-stalled" : "poll-issue-tolerated")
             return
         }
         super.record(issue)
+    }
+
+    // Evaluate one read-only element check. An element-read issue tolerated
+    // above makes this read false; the caller decides what false means.
+    @MainActor private func probe(_ check: () -> Bool) -> Bool {
+        stallLock.lock()
+        pollDepth += 1
+        stallLock.unlock()
+        defer {
+            stallLock.lock()
+            pollDepth -= 1
+            stallLock.unlock()
+        }
+        let issuesBefore = toleratedQueries
+        let result = check()
+        return result && toleratedQueries == issuesBefore
     }
 
     private enum BrowserOwner: String {
@@ -261,6 +303,12 @@ final class AccountTests: XCTestCase {
         observed("invalid-start-visible", app.staticTexts["Invalid sign-in response."].exists)
         observed("invalid-account-visible", app.staticTexts["Invalid account response."].exists)
         observed("reconnect-visible", app.staticTexts["Reconnect to verify your Onesa account, or sign out to use the device planner."].exists)
+        // The app's fixed notices for a session it could not establish or keep,
+        // and for a network, timeout or unexpected failure it must not show raw.
+        observed("session-establish-failed-visible", app.staticTexts["Drone could not establish a session."].exists)
+        observed("session-store-failed-visible", app.staticTexts["This device could not keep your Onesa sign-in. Sign in again."].exists)
+        observed("account-timeout-visible", app.staticTexts["Onesa did not answer in time. Try again."].exists)
+        observed("account-unexpected-visible", app.staticTexts["The Onesa account action did not complete. Try again."].exists)
         observed("network-failure-visible", app.staticTexts.matching(NSPredicate(format: "label CONTAINS[c] %@", "Network request failed")).firstMatch.exists)
         observed("timeout-failure-visible", app.staticTexts.matching(NSPredicate(format: "label ==[c] %@ OR label CONTAINS[c] %@ OR label CONTAINS[c] %@", "Aborted", "timed out", "timeout")).firstMatch.exists)
         observed("tls-failure-visible", app.staticTexts.matching(NSPredicate(format: "label CONTAINS[c] %@ OR label CONTAINS[c] %@ OR label CONTAINS[c] %@", "SSL", "certificate", "secure connection")).firstMatch.exists)
@@ -302,11 +350,11 @@ final class AccountTests: XCTestCase {
     @MainActor private func waitFor(_ check: () -> Bool, seconds: TimeInterval = 45) -> Bool {
         var deadline = Date().addingTimeInterval(seconds)
         repeat {
-            let stallsBefore = stalledQueries
+            let issuesBefore = toleratedQueries
             let began = Date()
-            if check() { return true }
-            // A tolerated UI query stall does not use up this wait.
-            if stalledQueries != stallsBefore { deadline.addTimeInterval(Date().timeIntervalSince(began)) }
+            if probe(check) { return true }
+            // A tolerated query stall or element-read issue does not use up this wait.
+            if toleratedQueries != issuesBefore { deadline.addTimeInterval(Date().timeIntervalSince(began)) }
             RunLoop.current.run(until: Date().addingTimeInterval(0.25))
         } while Date() < deadline
         return false
@@ -775,13 +823,14 @@ final class AccountTests: XCTestCase {
             XCTAssertTrue(waitFor({ onAccount() || (account.exists && account.isHittable) }, seconds: 100),
                           "Signed-out Drone account or planner")
             for attempt in 0..<2 {
-                if onAccount() { break }
+                // The screen may still be rendering: re-read through the waits.
+                if waitFor({ onAccount() }, seconds: 2) { break }
                 XCTAssertTrue(waitFor({ account.exists && account.isHittable }, seconds: 10), "Account entry is hittable")
                 account.tap()
                 if waitFor({ accountHeading.exists && signInButton.exists }, seconds: 10) { break }
                 // Only retry idempotent navigation if the original planner is
                 // still visibly active. Never repeat a sign-in request.
-                if attempt == 1 || signInButton.exists || !account.exists || !account.isHittable { break }
+                if attempt == 1 || !probe({ !signInButton.exists && account.exists && account.isHittable }) { break }
             }
         }
         XCTAssertTrue(waitFor({
@@ -803,10 +852,10 @@ final class AccountTests: XCTestCase {
         var observed = try await awaitStart(after: previous, seconds: 8)
         // XCTest can lose a tap while React Native settles the screen. Retry
         // only an unobserved touch with the same foreground and enabled button.
-        if observed == previous && app.state == .runningForeground &&
+        if observed == previous && probe({ app.state == .runningForeground &&
             safari.state != .runningForeground && authSheet.state != .runningForeground &&
             !app.alerts.firstMatch.exists && browserConsentAlert() == nil &&
-            accountHeading.exists && signInButton.exists && signInButton.isEnabled && signInButton.isHittable {
+            accountHeading.exists && signInButton.exists && signInButton.isEnabled && signInButton.isHittable }) {
             let stillUnsent = try await receivedStartAttempts()
             if stillUnsent == previous {
                 checkpoint("retry-unobserved-start-touch")
@@ -849,7 +898,7 @@ final class AccountTests: XCTestCase {
         if !returned { browserFailureState() }
         _ = try XCTUnwrap(returned ? identity : nil, "OS callback returned the requested account")
         checkpoint("identity-returned")
-        let assigned = role == "admin" ? "Portal administrator" : "Fixture workspace · operator"
+        let assigned = role == "admin" ? "Onesa administrator" : "Fixture workspace · operator"
         XCTAssertTrue(app.staticTexts[assigned].exists, "Expected account authority")
         // Establish the private planner and its identity before destroying the process.
         // The profile header can render while the native callback sheet is still dismissing.

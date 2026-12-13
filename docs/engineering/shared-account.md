@@ -72,6 +72,11 @@ the lower of the application role and that membership role: application access
 sets the maximum permission, and membership can narrow it for each tenant.
 A central application-role downgrade takes effect on the next request.
 
+The managed access token's audience must be exactly the Drone API, or exactly
+the pair of the Drone API and one HTTPS `/userinfo` URL. Auth0 adds that second
+entry whenever `openid` is requested with an API audience. Any other array is
+refused, including one that adds another product's API.
+
 For the managed OIDC profile, the signed access assertion currently carries the
 live Drone product role but not the per-tenant membership list. Drone reads those
 workspace grants from its local `managed_identity_memberships` snapshot. A

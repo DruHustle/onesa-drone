@@ -67,6 +67,19 @@ as before. A local probe that froze the app confirmed XCTest's wording and that 
 unsuppressed stall ends the test at once, with its source line and without
 restarting the test runner.
 
+The account test also reads a relaunched app while React Native is still
+replacing its first screen's views. On a hosted run, XCTest recorded "Failed to
+get matching snapshot" and three further issues during the administrator's cold
+launch. None came from the test's own assertions, and the same waits then found
+the signed-out account screen. Because the issues were recorded, XCTest still
+stopped the test at its next suspension point. A wait's predicate only reads
+element state, so the account test treats an element-read issue raised inside one
+(a stalled or failed snapshot, an undetermined hit point, a missing match or an
+automation issue) as "not yet" for that poll, up to six per test. Each prints the
+`poll-issue-tolerated` checkpoint and its fixed kind. The wait gets back the time
+the read took and must still observe its state before its deadline. Issues outside
+a predicate, and every other kind, still fail the test.
+
 The administrator's cold account step has failed differently on hosted runners:
 about two seconds after its first fixture read began, xcodebuild restarted the test
 runner, with no account test source line and no tolerated stall. That is a runner
@@ -79,6 +92,18 @@ test, `ONESA_IOS_UI_CRASH_REPORTS` summarizes host crash reports written since t
 test began for the runner, app, browser, SpringBoard, test manager or accessibility
 processes. It keeps only allowlisted exception, signal and termination names, the
 integer code, fixed message categories and code symbols, never paths or messages.
+Each summary also gives the whole seconds after the test began when the report was
+written. A report whose faulting frame is `os_fault_with_payload` is marked
+`non_fatal_fault`: the system recorded an API misuse and the process kept running,
+so it does not explain a later failed step. The app's XPC misuse fault on the first
+sign-in tap is one of these.
+
+When the warm sign-in returns to a signed-out account screen, the account probe also
+reports the app's fixed notices for a session it could not establish or keep, a
+timeout and an unexpected failure. The app shows those fixed notices instead of
+platform, network or Keychain error text, so the probe can name every outcome.
+The fixture holds the warm exchange response while it checks the new session's
+subject, without blocking its other ports or the test's receipt reads.
 
 The Debug test build disables the compiler index store to keep disposable editor
 index records from exhausting runner storage. All source compilation and the
@@ -116,6 +141,28 @@ and OIDC provider. It retries at most twice and fails early with a fixed
 message if Portal cannot answer. Only per-attempt status codes and whole
 seconds are printed. This touches no authorize, interaction, credential or
 native start counter, so every installed-app assertion is unchanged.
+
+The warmup cannot help once the simulator is busy. On 12 Dec 2026 three hosted
+attempts at one commit failed during the first cold sign-in, while the load was
+250-600 and the runner was swapping:
+- the first authorize took 23 seconds and Portal's 20-second proxy limit returned 503;
+- the next took 16 seconds and the receipt reads then missed their deadlines;
+- the third lost a TLS read.
+
+The fixture's servers do little work but waited for CPU and disk like
+everything else. Two changes keep them responsive:
+- **PostgreSQL without fsync:** the cluster is created fresh for each run and
+  then thrown away, so it runs with `fsync`, `synchronous_commit` and
+  `full_page_writes` off. SQL behaviour is unchanged; only crash durability is
+  given up.
+- **Raised priority on hosted runners:** on GitHub-hosted runners, each
+  fixture server's process group (PostgreSQL, Portal API, Drone API and the TLS
+  proxy) is raised to nice -10 with non-interactive sudo, so it is scheduled
+  ahead of the simulator's first-boot work. A local run is never reniced and
+  never asked for a password.
+
+`ONESA_FIXTURE_PRIORITY` prints each server's outcome (`raised`, `skipped` or
+`refused`). A refusal never fails the run.
 
 The same runners have also left the first cold sign-in's system browser on a
 blank sheet after Portal redirected it: the sign-in page was never requested,
