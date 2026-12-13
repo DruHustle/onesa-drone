@@ -172,7 +172,120 @@ class PackagedPayloadTests(unittest.TestCase):
             with self.assertRaises(ValueError):
                 release.inspect_ios_payload(app, {"framework": "expo"})
             (app / "main.jsbundle").write_bytes(b"synthetic hermes payload")
+            with self.assertRaisesRegex(ValueError, "origin missing"):
+                release.inspect_ios_payload(app, {"framework": "expo"})
+            (app / "main.jsbundle").write_bytes(b"synthetic https://drone.onesa.eu payload")
             release.inspect_ios_payload(app, {"framework": "expo"})
+
+    def test_android_payload_fails_before_signing_on_empty_or_unrelated_app(self):
+        config = release.load_config()
+        record = {"version": "1.0.2", "buildNumber": "9"}
+        manifest = (
+            '<manifest xmlns:android="http://schemas.android.com/apk/res/android" '
+            'package="' + config["appId"] + '" android:versionName="1.0.2" android:versionCode="9">'
+            '<uses-sdk android:targetSdkVersion="36"/><application/></manifest>'
+        ).encode()
+        with tempfile.TemporaryDirectory() as directory, patch.dict(release.os.environ, {"BUNDLETOOL_JAR": "fixture"}):
+            bundle = Path(directory) / "fixture.aab"
+            for payload, reason in [(b"", "Standalone JavaScript missing"), (b"unrelated", "origin missing"),
+                                    (b"https://drone.onesa.eu", "ARM64 native payload missing")]:
+                with self.subTest(reason=reason), release.zipfile.ZipFile(bundle, "w") as archive:
+                    archive.writestr("base/assets/index.android.bundle", payload)
+                with patch("release.command", return_value=manifest), self.assertRaisesRegex(ValueError, reason):
+                    release.inspect_aab(bundle, config, record, unsigned=True)
+
+    def test_validation_needs_current_main_checks_and_never_uses_store_credentials(self):
+        sha = "b" * 40
+        with patch("sys.argv", ["release", "validate", "--source-sha", sha]), \
+                patch("release.check_source") as check, patch("release.preflight") as preflight, \
+                patch("release.write_context") as prepare, patch("upload.upload") as upload:
+            release.main()
+            check.assert_called_once_with(release.load_config(), sha)
+            preflight.assert_not_called()
+            prepare.assert_not_called()
+            upload.assert_not_called()
+            check.side_effect = ValueError("unsuccessful CI")
+            with self.assertRaisesRegex(ValueError, "unsuccessful CI"):
+                release.main()
+
+    def test_only_publication_shares_the_original_release_queue(self):
+        workflow = (release.ROOT / ".github/workflows/mobile-internal-release.yml").read_text()
+        group = next(line for line in workflow.splitlines() if line.startswith("  group: "))
+        self.assertIn("github.event_name == 'workflow_dispatch' && inputs.platform != 'validate' && ", group)
+        self.assertIn("format('mobile-internal-{0}', github.repository) || ", group)
+        self.assertIn("format('mobile-check-{0}-{1}', github.event_name, github.ref)", group)
+        self.assertIn("cancel-in-progress: ${{ github.event_name == 'pull_request' }}", workflow)
+
+    def test_dispatch_defaults_to_validation_and_publication_requires_a_build_number(self):
+        workflow = (release.ROOT / ".github/workflows/mobile-internal-release.yml").read_text()
+        self.assertIn("options: [validate, both, android, ios, android-console]\n        default: validate", workflow)
+        self.assertIn("inputs.platform == 'validate'", workflow)
+        self.assertIn("inputs.platform != 'validate'", workflow)
+        qualify = workflow.split("  qualify:", 1)[1].split("\n  android:", 1)[0]
+        self.assertNotIn("secrets.", qualify)
+        self.assertIn("(inputs.platform == 'both' || inputs.platform == 'ios')", workflow)
+        self.assertEqual(workflow.count("(inputs.platform == 'both' || inputs.platform == 'android' || inputs.platform == 'android-console')"), 2)
+        with patch("sys.argv", ["release", "source", "--source-sha", "b" * 40]), \
+                patch("release.check_source"), self.assertRaises(ValueError):
+            release.main()
+
+    def test_console_path_keeps_signing_inputs_and_never_selects_publisher(self):
+        env = {name: "synthetic" for name in release.SECRET_NAMES["android"] + release.VARIABLE_NAMES["android"]}
+        env.pop("GOOGLE_PLAY_SERVICE_ACCOUNT_JSON")
+        env["ANDROID_PLAY_UPLOAD_CERT_SHA256"] = "ab" * 32
+        release.preflight("android", env, signing_only=True)
+        with self.assertRaisesRegex(ValueError, "GOOGLE_PLAY_SERVICE_ACCOUNT_JSON"):
+            release.preflight("android", env)
+        with self.assertRaisesRegex(ValueError, "Android-only"):
+            release.preflight("ios", env, signing_only=True)
+        for name in env:
+            with self.subTest(name=name), self.assertRaises(ValueError):
+                release.preflight("android", {**env, name: ""}, signing_only=True)
+        workflow = (release.ROOT / ".github/workflows/mobile-internal-release.yml").read_text()
+        steps = workflow.split("\n  android:", 1)[1].split("\n  ios:", 1)[0].split("\n      - ")[1:]
+        provider = [step for step in steps if "GOOGLE_PLAY_SERVICE_ACCOUNT_JSON" in step]
+        self.assertEqual(len(provider), 2)
+        for step in provider:
+            self.assertIn("if: inputs.platform == 'both' || inputs.platform == 'android'\n", step)
+        self.assertIn("if: success() || (always() && inputs.platform != 'android-console')", workflow)
+        self.assertIn("release.py console --platform android", workflow)
+
+    def test_console_checks_signed_receipt_digest_and_current_source_without_upload(self):
+        config = release.load_config()
+        record = {"sourceSha": "a" * 40, "appId": config["appId"], "version": "0.1.0", "buildNumber": "2"}
+        signer = "ab" * 32
+        with tempfile.TemporaryDirectory() as directory, patch.dict(os.environ, {"ANDROID_PLAY_UPLOAD_CERT_SHA256": signer}), \
+                patch("release.check_source") as check, patch("release.source_guard.verify", return_value="source"), \
+                patch("upload.upload") as upload:
+            work = Path(directory)
+            (work / "artifacts").mkdir()
+            bundle = work / "artifacts/upload.aab"
+            bundle.write_bytes(b"fixture")
+            receipt = {**record, "platform": "android", "distribution": "signed-not-uploaded",
+                       "signerSha256": signer, "preparedSourceSha256": "source", "artifactSha256": release.sha256(bundle)}
+            path = work / "artifacts/receipt.json"
+            path.write_text(json.dumps(receipt))
+            release.verify_console_bundle(config, record, work)
+            check.assert_called_once_with(config, record["sourceSha"], work=work)
+            for key in receipt:
+                path.write_text(json.dumps({**receipt, key: "different"}))
+                with self.subTest(key=key), self.assertRaisesRegex(ValueError, "receipt changed"):
+                    release.verify_console_bundle(config, record, work)
+            path.write_text(json.dumps(receipt))
+            bundle.write_bytes(b"changed")
+            with self.assertRaisesRegex(ValueError, "receipt changed"):
+                release.verify_console_bundle(config, record, work)
+            upload.assert_not_called()
+
+    def test_only_the_main_apps_release_signing_is_cleared_before_dsl_lock(self):
+        build = (release.ROOT / "scripts/mobile_release/build.sh").read_text()
+        init = build.split("<<'GRADLE'", 1)[1].split("\nGRADLE", 1)[0]
+        self.assertIn("gradle.parent == null", init)
+        self.assertIn("project.path == ':app'", init)
+        self.assertIn("withPlugin('com.android.application')", init)
+        self.assertIn("finalizeDsl", init)
+        self.assertIn("dsl.buildTypes.getByName('release').signingConfig = null", init)
+        self.assertNotIn("signingConfig =", init.split("gradle.projectsEvaluated {", 1)[1])
 
 
 class ExactProductCITests(unittest.TestCase):
