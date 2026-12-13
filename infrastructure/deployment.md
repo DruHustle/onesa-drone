@@ -148,7 +148,9 @@ No paid cloud resource, AI invocation or subscription was provisioned. Local run
 Docker fixtures and repository creation introduced no new paid service. GitHub Actions
 must remain within included allowance with paid usage stopped. CI uploads two small,
 credential-free component provenance manifests with one-day retention after tests and
-scanning pass; no images or private deployment bundle enter CI artifacts. See
+scanning pass. Only when the browser suite fails, it also keeps that run's Playwright
+traces of the synthetic fixture for seven days. No images or private deployment
+bundle enter CI artifacts. See
 [GitHub included usage](https://docs.github.com/en/billing/reference/product-usage-included).
 
 The owner explicitly selected DruHustle’s projects after being informed that Vercel Hobby’s
