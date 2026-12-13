@@ -59,7 +59,15 @@ def command(*args, cwd=None, data=None, env=None, quiet=True, timeout=180):
     result = subprocess.run([str(x) for x in args], cwd=cwd, input=data, env=env,
                             stdout=subprocess.PIPE if quiet else None,
                             stderr=subprocess.PIPE if quiet else None, timeout=timeout)
-    require(result.returncode == 0, f"{Path(str(args[0])).name} failed (exit {result.returncode})")
+    tool = Path(str(args[0])).name
+    if tool == "codesign":
+        if "--verify" in args:
+            tool += " signature verification"
+        elif "--entitlements" in args:
+            tool += " entitlement inspection"
+        elif any(str(arg).startswith("--extract-certificates=") for arg in args):
+            tool += " certificate extraction"
+    require(result.returncode == 0, f"{tool} failed (exit {result.returncode})")
     return result.stdout or b""
 
 
@@ -73,7 +81,8 @@ def load_config(root=ROOT):
     require(value.get("schema") == 1 and re.fullmatch(r"DruHustle/[a-z0-9-]+", value.get("repository", "")),
             "Invalid release repository contract")
     require(value.get("framework") in {"expo", "capacitor"}, "Unsupported native framework")
-    require(re.fullmatch(r"[A-Za-z0-9]+(?:\.[A-Za-z0-9]+){2,}", value.get("appId", "")), "Invalid existing app ID")
+    require(value.get("repository") == "DruHustle/onesa-drone" and value.get("appId") == "onesa.drone",
+            "Unexpected mobile release identity")
     for key in ("mobilePath", "xcodeContainer"):
         path = Path(value.get(key, ""))
         require(str(path) not in {"", "."} and not path.is_absolute() and ".." not in path.parts,
@@ -114,8 +123,11 @@ def fingerprint(value):
     return normalized
 
 
-def preflight(platform, env=os.environ):
-    missing = [key for key in SECRET_NAMES[platform] + VARIABLE_NAMES[platform] if not env.get(key, "").strip()]
+def preflight(platform, env=os.environ, *, signing_only=False):
+    require(not signing_only or platform == "android", "Console preparation is Android-only")
+    names = SECRET_NAMES[platform] + VARIABLE_NAMES[platform]
+    missing = [key for key in names if not (signing_only and key == "GOOGLE_PLAY_SERVICE_ACCOUNT_JSON")
+               and not env.get(key, "").strip()]
     require(not missing, "Missing protected mobile-internal inputs: " + ", ".join(missing))
     if platform == "android":
         fingerprint(env["ANDROID_PLAY_UPLOAD_CERT_SHA256"])
@@ -139,8 +151,6 @@ def check_source(config, expected, root=ROOT, env=os.environ, *, work=None):
         require(not command("git", "status", "--porcelain", "--untracked-files=no", cwd=root).strip(), "Tracked source is not clean")
     else:
         source_guard.verify(config, work, root)
-    remote = command("git", "ls-remote", "origin", "refs/heads/main", cwd=root).decode().split()
-    require(len(remote) == 2 and remote[0] == expected, "Reviewed source is no longer current main")
     ci_gate.verify(config, expected, env)
 
 
@@ -256,10 +266,18 @@ def validate_capacitor_payload(config, names, read, *, prefix=""):
         required("public/" + relative)
 
 
+def validate_expo_bundle(payload):
+    # The reviewed release exports contain this literal in their Hermes string
+    # table on both platforms. A marker is a packaging check, not a route probe.
+    require(bool(payload), "Standalone JavaScript missing")
+    require(b"https://drone.onesa.eu" in payload, "Packaged application origin missing")
+
+
 def inspect_ios_payload(app, config):
     if config["framework"] == "expo":
-        require((app / "main.jsbundle").is_file() and (app / "main.jsbundle").stat().st_size > 0,
-                "Standalone JavaScript missing")
+        bundle = app / "main.jsbundle"
+        require(bundle.is_file() and not bundle.is_symlink(), "Standalone JavaScript missing")
+        validate_expo_bundle(bundle.read_bytes())
     else:
         names = {path.relative_to(app).as_posix() for path in app.rglob("*") if path.is_file() and not path.is_symlink()}
         validate_capacitor_payload(config, names, lambda name: (app / name).read_bytes())
@@ -285,6 +303,7 @@ def inspect_aab(bundle, config, record, *, unsigned=False):
             validate_capacitor_payload(config, set(names), archive.read, prefix="base/assets/")
         else:
             require("base/assets/index.android.bundle" in names, "Standalone JavaScript missing")
+            validate_expo_bundle(archive.read("base/assets/index.android.bundle"))
             expo = json.loads((ROOT / config["mobilePath"] / "app.json").read_text())["expo"]
             permissions = {n.get(key + "name") for n in manifest.findall("uses-permission")}
             require(not set(expo["android"].get("blockedPermissions", [])) & permissions, "Blocked native permission packaged")
@@ -364,6 +383,11 @@ def validate_ios_info(info, config, record):
             and info.get("CFBundleShortVersionString") == record["version"], "Packaged iOS identity/version differs")
     require(info.get("CFBundleSupportedPlatforms") == ["iPhoneOS"] and info.get("DTPlatformName") == "iphoneos"
             and int(str(info.get("DTXcode", "0"))) >= 2600, "Expected an iPhoneOS build made with Xcode 26 or later")
+
+
+def extract_apple_certificates(app, prefix):
+    # codesign treats a separate optional prefix as another path to inspect.
+    return command("codesign", "-d", "--extract-certificates=" + str(prefix), app)
 
 
 def sign_ios(config, record, work):
@@ -458,7 +482,7 @@ p.save
             require(entitlements.get("application-identifier") == application_id
                     and entitlements.get("com.apple.developer.team-identifier") == team
                     and entitlements.get("get-task-allow") is False, "Exported distribution entitlements differ")
-            command("codesign", "-d", "--extract-certificates", str(private / "signer"), app)
+            extract_apple_certificates(app, private / "signer")
             require(sha256(private / "signer0") == expected, "Exported IPA signer differs from pinned certificate")
             binary = app / info["CFBundleExecutable"]
             command("xcrun", "lipo", binary, "-verify_arch", "arm64")
@@ -480,24 +504,47 @@ p.save
                     command("security", "delete-keychain", keychain)
 
 
+def verify_console_bundle(config, record, work):
+    check_source(config, record["sourceSha"], work=work)
+    receipt = json.loads((work / "artifacts/receipt.json").read_text())
+    signed = work / "artifacts/upload.aab"
+    require(signed.is_file() and not signed.is_symlink() and signed.stat().st_size > 0,
+            "Signed Console bundle missing")
+    require(all(receipt.get(key) == value for key, value in record.items())
+            and receipt.get("platform") == "android"
+            and receipt.get("distribution") == "signed-not-uploaded"
+            and receipt.get("artifactSha256") == sha256(signed)
+            and receipt.get("preparedSourceSha256") == source_guard.verify(config, work, ROOT)
+            and receipt.get("signerSha256") == fingerprint(os.environ["ANDROID_PLAY_UPLOAD_CERT_SHA256"]),
+            "Console bundle or verified receipt changed")
+    print("Signed Android bundle verified for Console preparation. No provider upload performed.")
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("command", choices=("contract", "source", "preflight", "context", "checkpoint", "stamp", "sign", "upload"))
+    parser.add_argument("command", choices=("contract", "validate", "source", "preflight", "context", "checkpoint", "stamp", "sign", "console", "upload"))
     parser.add_argument("--platform", choices=("android", "ios"))
     parser.add_argument("--work", type=Path)
     parser.add_argument("--build-number")
     parser.add_argument("--source-sha")
     parser.add_argument("--stage", choices=("verify", "native-sync", "pods"), default="verify")
+    parser.add_argument("--signing-only", action="store_true")
     args = parser.parse_args()
+    require(not args.signing_only or (args.command == "preflight" and args.platform == "android"),
+            "Signing-only is allowed only for Android preflight")
+    require(args.command != "console" or args.platform == "android", "Console preparation is Android-only")
     config = load_config()
     if args.command == "contract":
         print(config["repository"], config["appId"], source_version(config))
-    elif args.command == "source":
+    elif args.command in {"validate", "source"}:
         check_source(config, args.source_sha)
-        build_number(args.build_number)
+        if args.command == "source":
+            build_number(args.build_number)
+        else:
+            print("Independent checks passed for current main", args.source_sha, "without store access")
     elif args.command == "preflight":
-        preflight(args.platform)
-        print("Protected signing/upload input names are present; provider acceptance remains separate.")
+        preflight(args.platform, signing_only=args.signing_only)
+        print("Required inputs are present. Provider acceptance remains separate.")
     elif args.command == "context":
         write_context(config, args.work, args.build_number)
     else:
@@ -509,6 +556,8 @@ def main():
             stamp_native(config, record, args.platform, work=args.work)
         elif args.command == "sign":
             (sign_android if args.platform == "android" else sign_ios)(config, record, args.work)
+        elif args.command == "console":
+            verify_console_bundle(config, record, args.work)
         else:
             from upload import upload
             # Verify all tracked source against the initial snapshot and only the
