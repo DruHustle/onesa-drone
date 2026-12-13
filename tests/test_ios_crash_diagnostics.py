@@ -68,9 +68,24 @@ class IOSCrashDiagnosticsTests(unittest.TestCase):
             os.utime(old, (1_000, 1_000))
             os.utime(new, (3_000, 3_000))
             self.assertEqual(summarize(directory, 2_000), {"crash_reports": [
-                {"process": "safari-view-service", "exception": "EXC_CRASH", "signal": "SIGKILL"},
+                {"process": "safari-view-service", "exception": "EXC_CRASH", "signal": "SIGKILL",
+                 "written_after_seconds": 1_000},
             ]})
             self.assertEqual(summarize(Path(directory, "missing"), 0), {"crash_reports": []})
+
+    def test_a_simulated_fault_report_is_marked_non_fatal(self):
+        fault = report(
+            "OnesaDrone", exception={"type": "EXC_GUARD"}, faultingThread=0,
+            usedImages=[{"name": "libsystem_kernel.dylib"}, {"name": "libxpc.dylib"}],
+            threads=[{"frames": [{"imageIndex": 0, "symbol": "os_fault_with_payload"},
+                                 {"imageIndex": 1, "symbol": "_XPC_MISUSE_FAULT"}]}],
+        )
+        self.assertEqual(summarize_report(fault), {
+            "process": "app", "exception": "EXC_GUARD", "non_fatal_fault": True,
+            "frames": [{"image": "libsystem_kernel.dylib", "symbol": "os_fault_with_payload"},
+                       {"image": "libxpc.dylib", "symbol": "_XPC_MISUSE_FAULT"}],
+        })
+        self.assertNotIn("non_fatal_fault", summarize_report(RUNNER_CRASH))
 
 
 if __name__ == "__main__":

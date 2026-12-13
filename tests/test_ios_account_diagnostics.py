@@ -279,7 +279,9 @@ ONESA_ACCOUNT_STATE person@example.test:cold:app-foreground
         flags = ["interrupted-visible", "callback-unconfirmed-visible", "invalid-account-visible", "reconnect-visible",
                  "issuer-form-context-visible", "browser-text-field-visible", "portal-loading-visible", "portal-sign-in-visible",
                  "portal-unavailable-visible", "browser-trust-error-visible", "browser-network-error-visible",
-                 "portal-protocol-error-visible", "portal-proxy-unavailable-visible", "portal-redirect-rejected-visible"]
+                 "portal-protocol-error-visible", "portal-proxy-unavailable-visible", "portal-redirect-rejected-visible",
+                 "session-establish-failed-visible", "session-store-failed-visible", "account-timeout-visible",
+                 "account-unexpected-visible"]
         text = "\n".join(f"ONESA_ACCOUNT_STATE member:cold:{flag}" for flag in flags)
         result = summarize(text + "\nONESA_ACCOUNT_STATE member:cold:reconnect-visible private-account")
         self.assertEqual(result["observed_states"], [f"member:cold:{flag}" for flag in flags])

@@ -3,7 +3,7 @@ import { createRequire } from "node:module";
 const portalProxy = createRequire(import.meta.url)(resolve("portal-proxy.cjs"));
 import { Readable } from "node:stream";
 import http from "node:http";
-import { spawnSync } from "node:child_process";
+import { spawn, spawnSync } from "node:child_process";
 import {
   readFileSync,
   createReadStream,
@@ -25,6 +25,31 @@ let expiredAccountResponses = 0;
 let currentExpiryRejected = false;
 let verifiedWarmSubjects = 0;
 let warmSubjectVerificationFailed = false;
+let warmVerificationsPending = 0;
+// Verify the warm subject without blocking this process: a synchronous child
+// stalls every fixture port, including the test's receipt reads, for as long
+// as Python and its two database connections take on a loaded runner.
+function verifyWarmSubject(role) {
+  return new Promise((done) => {
+    let child;
+    try {
+      child = spawn(process.env.FIXTURE_PYTHON, [process.env.FIXTURE_EXPIRY_SCRIPT, role, "verify"],
+        { env: process.env, stdio: "ignore" });
+    } catch {
+      done(false);
+      return;
+    }
+    const timer = setTimeout(() => child.kill("SIGKILL"), 10000);
+    child.once("error", () => {
+      clearTimeout(timer);
+      done(false);
+    });
+    child.once("close", (code, signal) => {
+      clearTimeout(timer);
+      done(code === 0 && !signal);
+    });
+  });
+}
 // Separate transport observations from the successful authorization audit.
 // No URL, request body, header, identity or upstream error is retained.
 const nativeStartDiagnostics = {
@@ -385,31 +410,6 @@ for (const [host, port, target] of listeners) {
           }
           if (
             port === 54844 &&
-            req.method === "POST" &&
-            url.pathname === "/api/v1/auth/mobile/exchange" &&
-            remote.statusCode === 200 &&
-            fixtureExpirations > verifiedWarmSubjects
-          ) {
-            const verified = spawnSync(
-              process.env.FIXTURE_PYTHON,
-              [
-                process.env.FIXTURE_EXPIRY_SCRIPT,
-                ["member", "admin"][fixtureExpirations - 1],
-                "verify",
-              ],
-              {
-                env: process.env,
-                encoding: "utf8",
-                timeout: 10000,
-                maxBuffer: 4096,
-              },
-            );
-            if (currentExpiryRejected && verified.status === 0) verifiedWarmSubjects++;
-            else warmSubjectVerificationFailed = true;
-            saveNativeAudit();
-          }
-          if (
-            port === 54844 &&
             req.method === "GET" &&
             url.pathname === "/api/v1/auth/mobile/account" &&
             remote.statusCode === 401 &&
@@ -419,9 +419,33 @@ for (const [host, port, target] of listeners) {
             currentExpiryRejected = true;
             saveNativeAudit();
           }
-          res.writeHead(remote.statusCode, remote.headers);
-          remote.pipe(res);
           res.on("close", () => remote.destroy());
+          const forward = () => {
+            if (res.destroyed) return;
+            res.writeHead(remote.statusCode, remote.headers);
+            remote.pipe(res);
+          };
+          if (
+            port === 54844 &&
+            req.method === "POST" &&
+            url.pathname === "/api/v1/auth/mobile/exchange" &&
+            remote.statusCode === 200 &&
+            fixtureExpirations > verifiedWarmSubjects + warmVerificationsPending
+          ) {
+            // Hold only this response until the new session's subject is
+            // checked, so the app makes no further request meanwhile.
+            const expiredBefore = currentExpiryRejected;
+            warmVerificationsPending++;
+            verifyWarmSubject(["member", "admin"][fixtureExpirations - 1]).then((verified) => {
+              warmVerificationsPending--;
+              if (expiredBefore && verified) verifiedWarmSubjects++;
+              else warmSubjectVerificationFailed = true;
+              saveNativeAudit();
+              forward();
+            });
+            return;
+          }
+          forward();
         },
       );
       proxy.on("error", () => {
