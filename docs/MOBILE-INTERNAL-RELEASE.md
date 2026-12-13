@@ -68,7 +68,12 @@ release configuration. The signer still rejects pre-signed bundles. Both native
 packages must contain a nonempty JavaScript bundle with the expected product
 origin marker. Installed sign-in and connectivity need separate checks.
 
-## Existing identity
+## Store identity
+
+**Onesa Drone** uses `onesa.drone` as both the iOS bundle identifier and the
+Android application ID. Use matching store records and signing profiles.
+The separate Android test build uses `onesa.drone.bench`. Keep the sign-in
+callback at `onesadrone://account/callback`.
 
 See `.github/mobile-release.json` for this product's package, Xcode target and app ID.
 A mismatched package, version, signing certificate, Apple team or provisioning
