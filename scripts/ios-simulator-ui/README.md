@@ -67,6 +67,19 @@ as before. A local probe that froze the app confirmed XCTest's wording and that 
 unsuppressed stall ends the test at once, with its source line and without
 restarting the test runner.
 
+The account test also reads a relaunched app while React Native is still
+replacing its first screen's views. On a hosted run, XCTest recorded "Failed to
+get matching snapshot" and three further issues during the administrator's cold
+launch. None came from the test's own assertions, and the same waits then found
+the signed-out account screen. Because the issues were recorded, XCTest still
+stopped the test at its next suspension point. A wait's predicate only reads
+element state, so the account test treats an element-read issue raised inside one
+(a stalled or failed snapshot, an undetermined hit point, a missing match or an
+automation issue) as "not yet" for that poll, up to six per test. Each prints the
+`poll-issue-tolerated` checkpoint and its fixed kind. The wait gets back the time
+the read took and must still observe its state before its deadline. Issues outside
+a predicate, and every other kind, still fail the test.
+
 The administrator's cold account step has failed differently on hosted runners:
 about two seconds after its first fixture read began, xcodebuild restarted the test
 runner, with no account test source line and no tolerated stall. That is a runner

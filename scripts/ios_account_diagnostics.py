@@ -10,7 +10,7 @@ from pathlib import Path
 PHASES = (
     r"(start|account-screen-ready|start-receipt-requested|sign-in-touch-requested|sign-in-tapped|"
     r"consent-tapped|consent-retried|consent-dismissed|portal-page-served|portal-session-reused|portal-page-not-served|browser-wait-failed|browser-ready|credentials-filled|mfa-visible|submitted|"
-    r"unexpected-credential-route|interaction-not-observed|fixture-read-retried|ui-query-stalled|retry-visible-form-touch|retry-unobserved-start-touch|"
+    r"unexpected-credential-route|interaction-not-observed|fixture-read-retried|ui-query-stalled|poll-issue-tolerated|retry-visible-form-touch|retry-unobserved-start-touch|"
     r"identity-returned|private-planner-open|keychain-restored|central-logout)"
 )
 
@@ -49,7 +49,8 @@ def timeline(text):
             after = ":".join(reached.groups())
             continue
         issue = re.match(r"^ONESA_ACCOUNT_ISSUE (member|admin):(cold|warm):"
-                         r"(ui-query-timeout|snapshot-failed|assertion|thrown|exception|system|runtime|automation|other):"
+                         r"(ui-query-timeout|snapshot-failed|hit-point-unavailable|element-not-found|"
+                         r"assertion|thrown|exception|system|runtime|automation|other):"
                          r"(tolerated|recorded)\r?$", line)
         names = ["issue-" + ":".join(issue.groups()[2:])] if issue else [
             name for name, pattern in EVENTS if re.search(pattern, line)]
