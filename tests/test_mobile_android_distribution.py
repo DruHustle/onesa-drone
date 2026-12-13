@@ -35,9 +35,9 @@ class AndroidDistributionTests(unittest.TestCase):
         self.assertTrue(kwargs["check"])
 
     def test_release_application(self):
-        metadata = "package: name='eu.onesa.drone' versionCode='1' versionName='0.1.0' platformBuildVersionCode='37'"
+        metadata = "package: name='onesa.drone' versionCode='1' versionName='0.1.0' platformBuildVersionCode='37'"
         self.assertEqual(release_version(metadata), {"versionName": "0.1.0", "versionCode": 1})
-        for value in [metadata + "\napplication-debuggable", metadata.replace("eu.onesa.drone", "other.app")]:
+        for value in [metadata + "\napplication-debuggable", metadata.replace("onesa.drone", "other.app")]:
             with self.assertRaises(ValueError):
                 release_version(value)
 
@@ -70,14 +70,14 @@ class AndroidDistributionTests(unittest.TestCase):
 
     def test_play_manifest_matches_app_and_sdk_policy(self):
         from scripts.mobile_android_distribution import bundle_manifest
-        xml = ('<manifest xmlns:android="http://schemas.android.com/apk/res/android" package="eu.onesa.drone" '
+        xml = ('<manifest xmlns:android="http://schemas.android.com/apk/res/android" package="onesa.drone" '
                'android:versionName="0.1.0" android:versionCode="8"><uses-sdk android:minSdkVersion="24" '
                'android:targetSdkVersion="36"/><application><activity><intent-filter>'
                '<action android:name="android.intent.action.VIEW"/><category android:name="android.intent.category.BROWSABLE"/>'
                '<data android:scheme="onesadrone"/></intent-filter></activity></application></manifest>')
         config = {"version": "0.1.0", "android": {"versionCode": 8}}
         self.assertEqual(bundle_manifest(xml, config)["minSdk"], 24)
-        for bad in [xml.replace("eu.onesa.drone", "eu.onesa.drone.bench"), xml.replace('="36"', '="32"'),
+        for bad in [xml.replace("onesa.drone", "onesa.drone.bench"), xml.replace('="36"', '="32"'),
                     xml.replace('="8"', '="9"'), xml.replace("<application>", '<application android:debuggable="true">'),
                     xml.replace('scheme="onesadrone"', 'scheme="onesadrone-bench"')]:
             with self.assertRaises(ValueError):

@@ -3,7 +3,7 @@
   "repository": "DruHustle/onesa-drone",
   "mobilePath": "frontend/drone/mobile",
   "framework": "expo",
-  "appId": "eu.onesa.drone",
+  "appId": "onesa.drone",
   "scheme": "OnesaDrone",
   "xcodeKind": "workspace",
   "xcodeContainer": "ios/OnesaDrone.xcworkspace",

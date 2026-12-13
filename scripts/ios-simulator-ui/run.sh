@@ -170,7 +170,7 @@ else
     python3 "$repo/scripts/ios_crash_diagnostics.py" "$HOME/Library/Logs/DiagnosticReports" "$work/test-started" || true
     # Only this signed-out, synthetic planner test may export a failure image.
     if [[ -n "${IOS_UI_SCREENSHOTS:-}" ]]; then
-      container=$(xcrun simctl get_app_container "$device" eu.onesa.drone.simulator-ui.xctrunner data 2>/dev/null || true)
+      container=$(xcrun simctl get_app_container "$device" onesa.drone.simulator-ui.xctrunner data 2>/dev/null || true)
       if [[ -n "$container" && -s "$container/Documents/planner-failure.png" ]]; then
         mkdir -p "$IOS_UI_SCREENSHOTS"
         cp "$container/Documents/planner-failure.png" "$IOS_UI_SCREENSHOTS/planner-failure.png"
@@ -202,7 +202,7 @@ print(json.dumps(receipt))
 PY
 
 if [[ "$mode" == planner && -n "${IOS_UI_SCREENSHOTS:-}" ]]; then
-  container=$(xcrun simctl get_app_container "$device" eu.onesa.drone.simulator-ui.xctrunner data)
+  container=$(xcrun simctl get_app_container "$device" onesa.drone.simulator-ui.xctrunner data)
   mkdir -p "$IOS_UI_SCREENSHOTS"
   for filename in planner.png locked-video.png; do
     test -s "$container/Documents/$filename"

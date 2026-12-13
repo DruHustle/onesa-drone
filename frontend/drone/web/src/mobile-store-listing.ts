@@ -33,7 +33,7 @@ export function storeListing(platform: MobilePlatform, configured: unknown): str
   if (!url) return null;
   if (platform === "android") {
     return url.hostname === "play.google.com" && url.pathname === "/store/apps/details" &&
-      url.search === "?id=eu.onesa.drone" ? url.href : null;
+      url.search === "?id=onesa.drone" ? url.href : null;
   }
   if (url.search) return null;
   if (url.hostname === "testflight.apple.com" && /^\/join\/[a-zA-Z0-9]{8}$/.test(url.pathname)) return url.href;

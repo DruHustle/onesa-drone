@@ -7,7 +7,7 @@ run `npm run android` with the Android SDK and an emulator or phone.
 ## Offline A77 bench build
 
 The **Android bench APK** workflow builds a separate arm64 app named **Onesa Drone
-Bench**, with the application ID `eu.onesa.drone.bench`. It embeds the mobile app
+Bench**, with the application ID `onesa.drone.bench`. It embeds the mobile app
 in the APK so the operator can reopen the worksheet with the phone offline or on
 the aircraft's local Wi-Fi. It uses a development test certificate and a separate
 data store from the public app. Its separate native entry opens the device-only
