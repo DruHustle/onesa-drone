@@ -31,7 +31,7 @@
   Physical interfaces remain disabled; this is not hardware qualification.
 
 - Add optional shared Onesa sign-in and central administrator access. Users keep
-  one account across AI Platform, Company Portal, Drone and Robot; Drone receives
+  one account across Onesa AI, Company Portal, Drone and Robot; Drone receives
   current permissions through the registered issuer and retains tenant boundaries.
 - Add explicit workspace selection, fresh MFA for administrator changes, central
   account-management links and sign-out across applications. No local Drone
