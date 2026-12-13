@@ -39,6 +39,23 @@ jobs:
           ref: 464661b2501554dad31697b0ac581dbdd6989917
           path: portal
           persist-credentials: false
+          # Public jobs use their ordinary read token. An empty token fails
+          # checkout. Private Portal access is restricted to trusted owner runs.
+          token: &portal_read >-
+            ${{ (github.event.repository.private == false && github.token) ||
+                (github.event.repository.private == true &&
+                 vars.ONESA_PRIVATE_HOSTED_VALIDATION_ENABLED == 'true' &&
+                 github.repository == 'DruHustle/onesa-drone' &&
+                 github.repository_id == '1436981316' &&
+                 github.actor == github.repository_owner &&
+                 github.triggering_actor == github.repository_owner &&
+                 ((github.event_name == 'pull_request' &&
+                   github.event.pull_request.head.repo.full_name == github.repository &&
+                   github.event.pull_request.head.repo.fork == false &&
+                   github.event.pull_request.user.login == github.repository_owner) ||
+                  (github.event_name == 'workflow_dispatch' &&
+                   contains(fromJSON('["refs/heads/dev","refs/heads/staging","refs/heads/main"]'), github.ref))) &&
+                 secrets.ONESA_PORTAL_CONTENTS_READ_TOKEN) || '' }}
       - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1
         with:
           node-version: '24.22.1'
@@ -140,6 +157,7 @@ jobs:
           ref: 464661b2501554dad31697b0ac581dbdd6989917
           path: portal
           persist-credentials: false
+          token: *portal_read
       - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1
         with:
           node-version: '24.22.1'
