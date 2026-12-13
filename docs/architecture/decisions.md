@@ -14,7 +14,7 @@ SITL, firmware, vehicle identity and physical flight remain separately unqualifi
 
 ## ADR 001 — Independent simulation product
 
-Inspected Onesa Company Portal, AI Platform, AI Robot, Smart Factory frontend,
+Inspected Onesa Company Portal, Onesa AI, AI Robot, Smart Factory frontend,
 backend and edge on 28 October 2026. Ownership is DruHustle. Reuse independent
 frontend/backend releases, scoped sessions, explicit object ownership, hosted
 credential-free checks, private monitoring and dev → staging → main. Existing
@@ -37,7 +37,7 @@ The planner and safety supervisor are deterministic Python modules under autonom
 Simulation is kinematic, illustrative and not aerodynamically validated. PX4 SITL /
 Gazebo are evaluated separately; no PX4 binary is downloaded or executed. Physical
 adapters always reject execution. AI can explain tenant-filtered data, never mutate
-missions. The current AI Platform uses user-owned sessions and conversations; a
+missions. Onesa AI uses user-owned sessions and conversations; a
 service identity is not assumed. Optional integration uses a separately approved
 server-side delegated session and the existing conversation/completion contract.
 
