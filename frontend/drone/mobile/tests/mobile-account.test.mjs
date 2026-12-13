@@ -1,8 +1,17 @@
 import test from "node:test";
 import assert from "node:assert/strict";
+import { readFileSync } from "node:fs";
 import {
+  ACCOUNT_TIMEOUT,
+  ACCOUNT_UNAVAILABLE,
+  ACCOUNT_UNEXPECTED,
   CALLBACK,
+  SESSION_KEY,
+  SESSION_STORE_FAILED,
+  SESSION_STORE_RETRY_DELAYS_MS,
+  accountNotice,
   createAccountRefresh,
+  saveSession,
   VERIFY_RETRY_DELAYS_MS,
   privateStore,
   signIn,
@@ -252,4 +261,88 @@ test("foreground work supersedes an old refresh and retains its own polling guar
   assert.equal(pending[2].id, 4);
   pending[2].resolve();
   await next;
+});
+
+function keychain(outcomes) {
+  const calls = [];
+  let stored = null;
+  return {
+    calls,
+    WHEN_UNLOCKED_THIS_DEVICE_ONLY: "when-unlocked-this-device-only",
+    async setItemAsync(key, value, options) {
+      calls.push(["set", key, options]);
+      const outcome = outcomes.shift() ?? "kept";
+      if (outcome === "throws")
+        throw Error("Calling the 'setValueWithKeyAsync' function has failed");
+      if (outcome === "kept") stored = value;
+    },
+    async getItemAsync(key) {
+      calls.push(["get", key]);
+      return stored;
+    },
+  };
+}
+
+test("a Drone session is kept only after the device confirms the Keychain write", async () => {
+  const store = keychain(["kept"]);
+  const waits = [];
+  await saveSession(store, session, { wait: async (ms) => waits.push(ms) });
+  assert.deepEqual(store.calls, [
+    ["set", SESSION_KEY, { keychainAccessible: "when-unlocked-this-device-only" }],
+    ["get", SESSION_KEY],
+  ]);
+  assert.deepEqual(waits, []);
+});
+
+test("a failed or unconfirmed Keychain write is retried before sign-in is lost", async () => {
+  const store = keychain(["throws", "lost", "kept"]);
+  const waits = [];
+  await saveSession(store, session, { wait: async (ms) => waits.push(ms) });
+  assert.equal(store.calls.filter(([call]) => call === "set").length, 3);
+  assert.deepEqual(waits, SESSION_STORE_RETRY_DELAYS_MS);
+});
+
+test("a Keychain that never keeps the session reports a fixed notice without native text", async () => {
+  const store = keychain(["throws", "throws", "lost"]);
+  const waits = [];
+  await assert.rejects(
+    saveSession(store, session, { wait: async (ms) => waits.push(ms) }),
+    (error) => error.message === SESSION_STORE_FAILED,
+  );
+  assert.equal(store.calls.filter(([call]) => call === "set").length, 3);
+  assert.deepEqual(waits, SESSION_STORE_RETRY_DELAYS_MS);
+});
+
+test("account notices never show platform, network or Keychain text", () => {
+  const aborted = Object.assign(Error("Aborted"), { name: "AbortError" });
+  assert.equal(accountNotice(aborted), ACCOUNT_TIMEOUT);
+  assert.equal(accountNotice(new TypeError("Network request timed out")), ACCOUNT_TIMEOUT);
+  assert.equal(accountNotice(new TypeError("Network request failed")), ACCOUNT_UNAVAILABLE);
+  for (const error of [
+    Error("Calling the 'setValueWithKeyAsync' function has failed"),
+    new SyntaxError("JSON Parse error: Unexpected end of input"),
+    Error("Unable to resolve data for blob: synthetic"),
+    Error(""),
+    "not an error",
+    undefined,
+  ])
+    assert.equal(accountNotice(error), ACCOUNT_UNEXPECTED);
+  assert.equal(
+    accountNotice(Error("Sign-in was cancelled. You can start again.")),
+    "Sign-in was cancelled. You can start again.",
+  );
+});
+
+test("every message an account action can throw is a fixed operator notice", () => {
+  // Thrown outside account actions: at module load and by the planner store.
+  const notActions = new Set(["Use a loopback development origin.", "Invalid account storage scope."]);
+  const sources = ["../src/mobile-account.mjs", "../registration.mjs"].map((path) =>
+    readFileSync(new URL(path, import.meta.url), "utf8"),
+  );
+  const literals = sources.flatMap((source) =>
+    [...source.matchAll(/(?:new )?Error\(\s*"([^"]+)"/g)].map(([, message]) => message),
+  );
+  assert.ok(literals.length >= 10);
+  for (const message of literals)
+    if (!notActions.has(message)) assert.equal(accountNotice(Error(message)), message, message);
 });

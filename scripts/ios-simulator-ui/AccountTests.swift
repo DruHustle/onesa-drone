@@ -261,6 +261,12 @@ final class AccountTests: XCTestCase {
         observed("invalid-start-visible", app.staticTexts["Invalid sign-in response."].exists)
         observed("invalid-account-visible", app.staticTexts["Invalid account response."].exists)
         observed("reconnect-visible", app.staticTexts["Reconnect to verify your Onesa account, or sign out to use the device planner."].exists)
+        // The app's fixed notices for a session it could not establish or keep,
+        // and for a network, timeout or unexpected failure it must not show raw.
+        observed("session-establish-failed-visible", app.staticTexts["Drone could not establish a session."].exists)
+        observed("session-store-failed-visible", app.staticTexts["This device could not keep your Onesa sign-in. Sign in again."].exists)
+        observed("account-timeout-visible", app.staticTexts["Onesa did not answer in time. Try again."].exists)
+        observed("account-unexpected-visible", app.staticTexts["The Onesa account action did not complete. Try again."].exists)
         observed("network-failure-visible", app.staticTexts.matching(NSPredicate(format: "label CONTAINS[c] %@", "Network request failed")).firstMatch.exists)
         observed("timeout-failure-visible", app.staticTexts.matching(NSPredicate(format: "label ==[c] %@ OR label CONTAINS[c] %@ OR label CONTAINS[c] %@", "Aborted", "timed out", "timeout")).firstMatch.exists)
         observed("tls-failure-visible", app.staticTexts.matching(NSPredicate(format: "label CONTAINS[c] %@ OR label CONTAINS[c] %@ OR label CONTAINS[c] %@", "SSL", "certificate", "secure connection")).firstMatch.exists)

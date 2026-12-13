@@ -112,6 +112,7 @@ def summarize(text):
         r"portal-unavailable-visible|browser-trust-error-visible|browser-network-error-visible|"
         r"portal-protocol-error-visible|portal-proxy-unavailable-visible|portal-redirect-rejected-visible|"
         r"session-rejected-visible|cancelled-visible|invalid-start-visible|network-failure-visible|timeout-failure-visible|tls-failure-visible|"
+        r"session-establish-failed-visible|session-store-failed-visible|account-timeout-visible|account-unexpected-visible|"
         r"app-webview-visible|browser-webview-visible|email-field-visible)(?=\r?$)", text, re.MULTILINE
     ):
         value = f"{role}:{state}:{flag}"

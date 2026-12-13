@@ -5,7 +5,9 @@ import { SafeAreaView } from "react-native-safe-area-context";
 import * as SecureStore from "expo-secure-store";
 import * as WebBrowser from "expo-web-browser";
 import { Body, Button, Panel, styles } from "./field-ui.jsx";
-import { SESSION_KEY, createAccountRefresh, requestAccount, signIn, verifyAccount } from "./mobile-account.mjs";
+import {
+  SESSION_KEY, accountNotice, createAccountRefresh, requestAccount, saveSession, signIn, verifyAccount,
+} from "./mobile-account.mjs";
 
 const reconnectNotice =
   "Reconnect to verify your Onesa account, or sign out to use the device planner.";
@@ -79,7 +81,7 @@ export default function AccountHome({ colors, children }) {
     try {
       await action();
     } catch (error) {
-      setNotice(error.message || "Account service unavailable. Try again.");
+      setNotice(accountNotice(error));
     } finally {
       setWorking(false);
       workingRef.current = false;
@@ -87,9 +89,7 @@ export default function AccountHome({ colors, children }) {
   }
   async function login() {
     const session = await signIn(WebBrowser.openAuthSessionAsync);
-    await SecureStore.setItemAsync(SESSION_KEY, session, {
-      keychainAccessible: SecureStore.WHEN_UNLOCKED_THIS_DEVICE_ONLY,
-    });
+    await saveSession(SecureStore, session);
     setLocked(true);
     await refresh();
   }
