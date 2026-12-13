@@ -2,6 +2,7 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import {
   CALLBACK,
+  createAccountRefresh,
   VERIFY_RETRY_DELAYS_MS,
   privateStore,
   signIn,
@@ -197,4 +198,58 @@ test("a newer verification stops an older one from retrying", async () => {
   const stale = scripted([failure(), profile]);
   await assert.rejects(verifyAccount(session, { ...stale, current: () => false }));
   assert.deepEqual(stale.waits, []);
+});
+
+test("a periodic poll cannot starve a slow session check of its final lock decision", async () => {
+  const revision = { current: 0 };
+  let locked = false;
+  let requests = 0;
+  let elapsed = 0;
+  const poll = () => refresh({ periodic: true });
+  const refresh = createAccountRefresh(revision, async (attempt) => {
+    try {
+      await verifyAccount(session, {
+        current: () => attempt === revision.current,
+        wait: async (delay) => { elapsed += delay; },
+        request: async () => {
+          requests++;
+          if (requests === 3) {
+            assert.equal(elapsed, 28500);
+            await poll(); // Next interval lands during the final request.
+            assert.equal(revision.current, attempt);
+          }
+          elapsed += 12000;
+          throw failure();
+        },
+      });
+    } catch (error) {
+      assert.equal(error.message, "synthetic");
+      if (attempt === revision.current) locked = true;
+    }
+  });
+  await poll();
+  assert.equal(requests, 3);
+  assert.equal(elapsed, 40500);
+  assert.equal(locked, true);
+});
+
+test("foreground work supersedes an old refresh and retains its own polling guard", async () => {
+  const revision = { current: 0 };
+  const pending = [];
+  const refresh = createAccountRefresh(revision, (id) =>
+    new Promise((resolve) => pending.push({ id, resolve })),
+  );
+  const old = refresh();
+  revision.current++; // Backgrounding revokes the old request.
+  const foreground = refresh();
+  pending[0].resolve();
+  await old;
+  await refresh({ periodic: true });
+  assert.deepEqual(pending.map(({ id }) => id), [1, 3]);
+  pending[1].resolve();
+  await foreground;
+  const next = refresh({ periodic: true });
+  assert.equal(pending[2].id, 4);
+  pending[2].resolve();
+  await next;
 });
