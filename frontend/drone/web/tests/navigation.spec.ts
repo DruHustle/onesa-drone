@@ -204,11 +204,11 @@ test("drawer opens with usable controls, contains focus and closes by each dismi
     expect(box!.height).toBeGreaterThanOrEqual(44);
     expect(box!.width).toBeGreaterThanOrEqual(44);
   }
-  await drawer.getByRole("link", { name: "ONESA DRONE" }).focus();
+  await drawer.getByRole("link", { name: "Onesa Drone" }).focus();
   await page.keyboard.press("Shift+Tab");
   await expect(drawer.getByRole("button", { name: "Sign out" })).toBeFocused();
   await page.keyboard.press("Tab");
-  await expect(drawer.getByRole("link", { name: "ONESA DRONE" })).toBeFocused();
+  await expect(drawer.getByRole("link", { name: "Onesa Drone" })).toBeFocused();
   await page.keyboard.press("Escape");
   await expect(drawer).toBeHidden();
   await expect(toggle).toHaveAttribute("aria-expanded", "false");

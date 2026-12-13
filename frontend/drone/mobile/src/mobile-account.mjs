@@ -42,7 +42,7 @@ export async function requestAccount(
       const error = new Error(
         response.status === 401 || response.status === 403
           ? "Your Onesa session or workspace access has changed. Sign in again."
-          : "Drone account service is unavailable. Try again when connected.",
+          : ACCOUNT_UNAVAILABLE,
       );
       error.status = response.status;
       throw error;
@@ -103,6 +103,72 @@ export async function verifyAccount(
       await wait(delays[attempt]);
       if (!current()) throw error;
     }
+  }
+}
+
+// Fixed account notices. Platform, network and Keychain errors carry developer
+// text such as "Aborted" or a native module trace; never show it to an operator.
+export const ACCOUNT_UNAVAILABLE =
+  "Drone account service is unavailable. Try again when connected.";
+export const ACCOUNT_TIMEOUT = "Onesa did not answer in time. Try again.";
+export const ACCOUNT_UNEXPECTED =
+  "The Onesa account action did not complete. Try again.";
+export const SESSION_STORE_FAILED =
+  "This device could not keep your Onesa sign-in. Sign in again.";
+const FIXED_NOTICES = new Set([
+  ACCOUNT_UNAVAILABLE,
+  ACCOUNT_TIMEOUT,
+  ACCOUNT_UNEXPECTED,
+  SESSION_STORE_FAILED,
+  "Your Onesa session or workspace access has changed. Sign in again.",
+  "Invalid sign-in response.",
+  "Sign-in was cancelled. You can start again.",
+  "Sign-in could not be confirmed. Start again.",
+  "Sign-in was interrupted. Start again.",
+  "Drone could not establish a session.",
+  "Invalid account response.",
+  // registration.mjs
+  "Unsupported registration entry.",
+  "Invalid Identity origin.",
+  "Registration did not return to this app.",
+]);
+
+export function accountNotice(error) {
+  const message = typeof error?.message === "string" ? error.message : "";
+  if (FIXED_NOTICES.has(message)) return message;
+  if (error?.name === "AbortError") return ACCOUNT_TIMEOUT;
+  if (error?.name === "TypeError" && message === "Network request timed out")
+    return ACCOUNT_TIMEOUT;
+  if (error?.name === "TypeError" && message === "Network request failed")
+    return ACCOUNT_UNAVAILABLE;
+  return ACCOUNT_UNEXPECTED;
+}
+
+// Waits before the second and third Keychain writes.
+export const SESSION_STORE_RETRY_DELAYS_MS = [250, 1000];
+
+// The sign-in code is single-use, so a lost write cannot be replayed: the
+// operator would have to sign in again. Confirm the write by reading it back,
+// retry a failed or unconfirmed write, and report a fixed notice if it never holds.
+export async function saveSession(
+  store,
+  session,
+  {
+    wait = (ms) => new Promise((resolve) => setTimeout(resolve, ms)),
+    delays = SESSION_STORE_RETRY_DELAYS_MS,
+  } = {},
+) {
+  for (let attempt = 0; ; attempt++) {
+    try {
+      await store.setItemAsync(SESSION_KEY, session, {
+        keychainAccessible: store.WHEN_UNLOCKED_THIS_DEVICE_ONLY,
+      });
+      if ((await store.getItemAsync(SESSION_KEY)) === session) return;
+    } catch {
+      /* Retried below; the native error text is not shown. */
+    }
+    if (attempt >= delays.length) throw Error(SESSION_STORE_FAILED);
+    await wait(delays[attempt]);
   }
 }
 

@@ -237,7 +237,7 @@ input[type="range"] {
   accent-color: var(--onesa-accent);
 }
 .eyebrow {
-  font-size: 10px;
+  font-size: 12px;
   letter-spacing: 1.5px;
   font-weight: 600;
   color: var(--onesa-muted);
@@ -245,21 +245,79 @@ input[type="range"] {
 }
 .wordmark {
   text-decoration: none;
-  font-size: 26px;
-  font-weight: 800;
-  letter-spacing: 3px;
+  font-size: 28px;
   color: var(--onesa-text);
   line-height: 1.2;
-  display: flex;
+  display: inline-flex;
   align-items: center;
-  gap: 12px;
+  max-width: 100%;
 }
-.wordmark small {
-  font-size: 9px;
-  letter-spacing: 2px;
-  border-left: 1px solid var(--onesa-border);
-  padding-left: 12px;
-  max-width: 70px;
+/* Onesa product lockup (owner standard 2026-12-11): mark + onesa + small product
+   name on one baseline. Sizes are relative to the wordmark's font size. */
+.brand-lockup {
+  --brand-ink: var(--onesa-text);
+  --brand-product: #2a786e;
+  --brand-tile: #146e63;
+  --brand-orbit: #ffffff;
+  display: inline-flex;
+  align-items: center;
+  gap: 0.28em;
+  color: var(--brand-ink);
+  line-height: 1;
+  white-space: nowrap;
+  min-width: 0;
+}
+.brand-mark {
+  width: 0.72em;
+  height: 0.72em;
+  flex: none;
+}
+.brand-mark-tile {
+  fill: var(--brand-tile);
+}
+.brand-mark-orbit {
+  fill: none;
+  stroke: var(--brand-orbit);
+}
+.brand-text {
+  display: inline-flex;
+  align-items: baseline;
+  gap: 0.24em;
+  min-width: 0;
+}
+.brand-word {
+  font-weight: 800;
+  letter-spacing: -0.03em;
+}
+.brand-product {
+  font-size: max(12px, 0.43em);
+  font-weight: 400;
+  letter-spacing: 0;
+  color: var(--brand-product);
+}
+.drone-overview-hero .brand-lockup,
+.login-visual .brand-lockup {
+  --brand-ink: #edf5f2;
+  --brand-product: #a8e6d6;
+}
+@media (prefers-color-scheme: dark) {
+  .brand-lockup {
+    --brand-product: #a8e6d6;
+  }
+}
+@media (forced-colors: active) {
+  .brand-lockup,
+  .brand-product {
+    color: CanvasText;
+  }
+  .brand-mark-tile {
+    fill: Canvas;
+    stroke: CanvasText;
+    stroke-width: 4px;
+  }
+  .brand-mark-orbit {
+    stroke: CanvasText;
+  }
 }
 .skip-link {
   position: fixed;
@@ -294,14 +352,14 @@ input[type="range"] {
   display: flex;
   gap: 10px;
   align-items: center;
-  font-size: 11px;
+  font-size: 13px;
   margin: 0 6px 22px;
   padding: 12px 0;
   border-top: 1px solid var(--onesa-divider);
   border-bottom: 1px solid var(--onesa-divider);
 }
 .workspace small {
-  font-size: 10px;
+  font-size: 12px;
 }
 .workspace-symbol,
 .avatar {
@@ -326,10 +384,12 @@ input[type="range"] {
   margin-bottom: 16px;
 }
 .sidebar summary {
-  font-size: 9px;
+  font-size: 12px;
   letter-spacing: 1.5px;
   color: var(--onesa-muted);
   padding: 4px 11px;
+  min-height: 32px;
+  align-items: center;
   cursor: pointer;
   list-style: none;
   display: flex;
@@ -351,8 +411,8 @@ input[type="range"] {
   border-radius: 4px;
   text-align: left;
   background: transparent;
-  min-height: 36px;
-  font-size: 12px;
+  min-height: 40px;
+  font-size: 14px;
   line-height: 20px;
   color: var(--onesa-muted);
   margin: 2px 0;
@@ -368,12 +428,12 @@ input[type="range"] {
 }
 .sidebar-foot {
   padding: 14px 10px 0;
-  font-size: 11px;
+  font-size: 13px;
   border-top: 1px solid var(--onesa-divider);
   margin-top: 12px;
 }
 .sidebar-foot small {
-  font-size: 10px;
+  font-size: 12px;
   margin-left: 14px;
 }
 .simulation-dot,
@@ -399,7 +459,7 @@ input[type="range"] {
   justify-content: space-between;
   padding: 0 38px;
   border-bottom: 1px solid var(--onesa-divider);
-  font-size: 11px;
+  font-size: 13px;
   color: var(--onesa-muted);
 }
 .topbar > div {
@@ -414,7 +474,7 @@ input[type="range"] {
 .connection {
   display: flex;
   align-items: center;
-  font-size: 11px;
+  font-size: 13px;
 }
 .avatar {
   font-size: 12px;
@@ -459,11 +519,11 @@ main#main {
   padding: 12px 0;
   border-top: 1px solid var(--onesa-divider);
   border-bottom: 1px solid var(--onesa-divider);
-  font-size: 11px;
+  font-size: 13px;
   margin-bottom: 28px;
 }
 .simulation-banner span {
-  font-size: 9px;
+  font-size: 12px;
   letter-spacing: 1px;
   white-space: nowrap;
   color: var(--onesa-accent);
@@ -486,7 +546,7 @@ main#main {
   border: 0;
 }
 .metric p {
-  font-size: 11px;
+  font-size: 13px;
   color: var(--onesa-muted);
   margin-bottom: 10px;
 }
@@ -499,7 +559,7 @@ main#main {
   overflow-wrap: anywhere;
 }
 .metric small {
-  font-size: 10px;
+  font-size: 12px;
   margin-top: 10px;
 }
 .section-heading {
@@ -511,7 +571,7 @@ main#main {
 }
 .section-heading p,
 .section-heading > span {
-  font-size: 11px;
+  font-size: 13px;
   color: var(--onesa-muted);
 }
 .visual {
@@ -545,7 +605,7 @@ main#main {
   gap: 10px;
 }
 .visual-top > span:last-child {
-  font-size: 9px;
+  font-size: 12px;
   letter-spacing: 1.2px;
   color: #18353c;
   background: #eff6f0df;
@@ -563,12 +623,12 @@ main#main {
 .scene-controls label {
   display: flex;
   align-items: center;
-  font-size: 10px;
+  font-size: 12px;
   white-space: nowrap;
   gap: 6px;
 }
 .scene-controls select {
-  font-size: 10px;
+  font-size: 12px;
   min-height: 30px;
   padding: 4px 8px;
   width: auto;
@@ -580,7 +640,7 @@ main#main {
   background: #10252edc;
   color: #d2e1e5;
   padding: 7px 15px;
-  font: 8px var(--onesa-font-code);
+  font: 12px var(--onesa-font-code);
   letter-spacing: 0.4px;
 }
 .scene-fallback {
@@ -609,7 +669,7 @@ main#main {
 .reference-model-grid img { width: 100%; height: auto; display: block; aspect-ratio: 8 / 5; object-fit: contain; background: #f5f7fa; border-radius: 4px; }
 .reference-model-grid h3 { font-size: 14px; margin: 8px 0 4px; }
 .reference-model-grid p { color: var(--onesa-muted); margin: 4px 0 8px; }
-.reference-model-grid a { color: var(--onesa-accent); }
+.reference-model-grid a { color: var(--onesa-accent); display: inline-flex; align-items: center; min-height: 24px; }
 @media (max-width: 600px) {
   .reference-model-grid { grid-template-columns: 1fr; }
   .scene-fallback { padding: 60px 16px 20px; }
@@ -625,7 +685,7 @@ main#main {
   display: inline-flex;
   align-items: center;
   gap: 6px;
-  font-size: 10px;
+  font-size: 12px;
   color: var(--onesa-info);
   background: var(--onesa-info-surface);
   border-radius: 3px;
@@ -668,11 +728,11 @@ main#main {
   font-size: 12px;
 }
 .fleet-row small {
-  font-size: 10px;
+  font-size: 12px;
 }
 .battery {
   min-width: 65px;
-  font-size: 10px;
+  font-size: 12px;
 }
 meter,
 progress {
@@ -707,7 +767,7 @@ meter::-webkit-meter-optimum-value {
   overflow-wrap: anywhere;
 }
 .mission-row small {
-  font-size: 10px;
+  font-size: 12px;
 }
 .route-symbol {
   width: 30px;
@@ -757,7 +817,7 @@ meter::-webkit-meter-optimum-value {
   position: absolute;
   left: 14px;
   bottom: 10px;
-  font-size: 9px;
+  font-size: 12px;
   text-transform: uppercase;
   letter-spacing: 1px;
 }
@@ -779,7 +839,7 @@ meter::-webkit-meter-optimum-value {
   margin: 20px 0;
 }
 .specs dt {
-  font-size: 10px;
+  font-size: 12px;
   color: var(--onesa-muted);
 }
 .specs dd {
@@ -792,9 +852,9 @@ meter::-webkit-meter-optimum-value {
   gap: 6px;
 }
 .row-actions button {
-  font-size: 10px;
-  padding: 5px 8px;
-  min-height: 32px;
+  font-size: 13px;
+  padding: 6px 10px;
+  min-height: 40px;
 }
 .maintenance-list {
   padding-left: 18px;
@@ -855,7 +915,7 @@ meter::-webkit-meter-optimum-value {
   margin: 20px 0;
 }
 .mission-actions button {
-  font-size: 11px;
+  font-size: 13px;
 }
 .timeline {
   list-style: none;
@@ -888,16 +948,16 @@ meter::-webkit-meter-optimum-value {
   gap: 12px;
 }
 .timeline time {
-  font-size: 10px;
+  font-size: 12px;
   color: var(--onesa-muted);
 }
 .timeline p {
-  font-size: 11px;
+  font-size: 13px;
   margin: 6px 0;
   color: var(--onesa-muted);
 }
 .timeline small {
-  font: 9px var(--onesa-font-code);
+  font: 12px var(--onesa-font-code);
   overflow-wrap: anywhere;
 }
 .replay {
@@ -1058,7 +1118,7 @@ meter::-webkit-meter-optimum-value {
   justify-content: space-between;
   padding: 24px 0;
   border-top: 1px solid var(--onesa-divider);
-  font-size: 8px;
+  font-size: 12px;
   letter-spacing: 1px;
   color: var(--onesa-muted);
   margin-top: 44px;
@@ -1120,10 +1180,10 @@ dialog > .actions {
   height: 100dvh;
   display: grid;
   place-content: center;
+  justify-items: start;
   font-size: 30px;
-  letter-spacing: 4px;
 }
-.initial span {
+.initial > span:not(.brand-lockup) {
   font-size: 12px;
   letter-spacing: 0;
   color: var(--onesa-muted);
@@ -1158,10 +1218,6 @@ dialog > .actions {
   color: #edf5f2;
   margin-block-end: clamp(1.5rem, 6vw, 3.5rem);
 }
-.drone-overview-hero .wordmark small {
-  color: #b7d0ce;
-  border-color: #8db3b1;
-}
 .drone-overview-hero .eyebrow {
   color: #8db3b1;
 }
@@ -1169,7 +1225,9 @@ dialog > .actions {
   line-height: 1.05;
   letter-spacing: -1px;
 }
-.drone-overview-hero > p:not(.eyebrow) {
+.drone-overview-hero .hero-copy > p:not(.eyebrow) {
+  margin-block-start: 1rem;
+  font-size: 1.125rem;
   max-width: 34rem;
   color: #d3e4e1;
 }
@@ -1179,6 +1237,42 @@ dialog > .actions {
 }
 .drone-overview-hero nav {
   margin-block-start: 1.75rem;
+}
+/* Visual first: a real console screen beside the headline, stacked below the actions on
+   narrow screens so sign-in stays in the first view. */
+.drone-overview-hero {
+  display: grid;
+  gap: clamp(1.75rem, 4vw, 3rem);
+  align-items: center;
+}
+@media (min-width: 60rem) {
+  .drone-overview-hero {
+    grid-template-columns: minmax(0, 0.9fr) minmax(0, 1.1fr);
+  }
+  .drone-overview-hero h1 {
+    font-size: clamp(2.75rem, 4.4vw, 3.75rem);
+  }
+}
+.hero-shot {
+  margin: 0;
+}
+.hero-shot img,
+.login-shot img,
+.drone-overview-features img {
+  display: block;
+  width: 100%;
+  height: auto;
+}
+.hero-shot img,
+.login-shot img {
+  border: 1px solid rgb(237 245 242 / 0.22);
+  border-radius: var(--onesa-radius);
+  box-shadow: 0 1.5rem 3.5rem rgb(0 0 0 / 0.35);
+}
+.hero-shot figcaption {
+  margin-block-start: 0.75rem;
+  font-size: 13px;
+  color: #d3e4e1;
 }
 .drone-overview-hero .login-orbit {
   font-size: clamp(14rem, 40vw, 26rem);
@@ -1238,6 +1332,7 @@ dialog > .actions {
   display: flex;
   flex-direction: column;
   align-items: flex-start;
+  overflow: hidden;
   padding: 1rem;
   border: 1px solid var(--onesa-border);
   border-radius: var(--onesa-radius);
@@ -1245,6 +1340,15 @@ dialog > .actions {
 }
 .drone-overview-features details {
   margin-block-start: auto;
+}
+.drone-overview-features picture {
+  display: block;
+  align-self: stretch;
+  margin: -1rem -1rem 0.75rem;
+  border-block-end: 1px solid var(--onesa-border);
+}
+.drone-overview-features h3 {
+  margin-block-end: 0.25rem;
 }
 .drone-overview-features summary {
   min-height: 2.75rem;
@@ -1268,9 +1372,6 @@ dialog > .actions {
 .login-visual .wordmark {
   color: #edf5f2;
   margin-bottom: 100px;
-}
-.login-visual .wordmark small {
-  color: #b7d0ce;
 }
 .login-visual .eyebrow {
   color: #8db3b1;
@@ -1304,6 +1405,21 @@ dialog > .actions {
   color: #2f5c61;
   transform: rotate(14deg);
   opacity: 0.4;
+}
+/* Sign-in shows the product beside the form only where there is room for both. */
+.login-shot {
+  display: none;
+}
+@media (min-width: 851px) and (min-height: 761px) {
+  .login-visual .wordmark {
+    margin-bottom: 64px;
+  }
+  .login-shot {
+    display: block;
+    position: relative;
+    z-index: 1;
+    max-width: 28rem;
+  }
 }
 .login-form {
   max-width: 480px;
@@ -1380,7 +1496,6 @@ dialog > .actions {
     padding: 44px 50px 0;
   }
   .nav-item {
-    font-size: 13px;
     min-height: 40px;
   }
 }
@@ -1495,7 +1610,7 @@ dialog > .actions {
     gap: 12px;
   }
   .topbar .connection {
-    font-size: 10px;
+    font-size: 12px;
   }
   .avatar {
     width: 28px;
@@ -1507,27 +1622,40 @@ dialog > .actions {
   .login {
     grid-template-columns: 1fr;
   }
+  /* Phones: the whole sign-in form, button included, fits a 375x812 or 320x812 first view.
+     Nothing is hidden; the brand panel and form header are tightened instead. */
   .login-visual {
-    padding: 32px 30px;
+    padding: 22px 20px 18px;
   }
   .login-visual .wordmark {
-    margin-bottom: 40px;
+    margin-bottom: 18px;
+  }
+  .login-visual .eyebrow {
+    margin-bottom: 8px;
   }
   .login-visual h1 {
-    font-size: 44px;
+    font-size: clamp(30px, 9vw, 40px);
+    letter-spacing: -1px;
   }
   .login-visual > p:not(.eyebrow) {
+    margin: 10px 0 0;
     font-size: 13px;
   }
   .login-visual > small {
-    padding-top: 20px;
+    padding-top: 12px;
   }
   .login-orbit {
-    font-size: 270px;
+    font-size: 220px;
   }
   .login-form {
-    padding: 40px 30px;
+    padding: 24px 20px 32px;
     max-width: 520px;
+  }
+  .login-form h2 {
+    font-size: 24px;
+  }
+  .login-form > p:not(.eyebrow) {
+    margin: 8px 0 20px;
   }
   .login-shared {
     grid-template-rows: max-content 1fr;
@@ -1570,19 +1698,19 @@ dialog > .actions {
   }
   .page-heading > .actions button {
     width: auto;
-    font-size: 11px;
+    font-size: 13px;
   }
   .simulation-banner {
     align-items: flex-start;
     gap: 10px;
-    font-size: 10px;
+    font-size: 12px;
     padding: 12px 0;
   }
   .simulation-banner p {
     line-height: 1.5;
   }
   .simulation-banner span {
-    font-size: 8px;
+    font-size: 12px;
     margin-top: 2px;
   }
   .metrics {
@@ -1594,25 +1722,25 @@ dialog > .actions {
     border: 0;
   }
   .metric p {
-    font-size: 10px;
+    font-size: 12px;
   }
   .metric strong {
     font-size: 27px;
   }
   .metric small {
-    font-size: 9px;
+    font-size: 12px;
   }
   .section-heading h2 {
     font-size: 17px;
   }
   .section-heading button {
-    font-size: 10px;
+    font-size: 12px;
   }
   .visual-top {
     inset: 14px 12px auto;
   }
   .visual-top > span:last-child {
-    font-size: 7px;
+    font-size: 12px;
     max-width: 160px;
     overflow: hidden;
   }
@@ -1621,12 +1749,12 @@ dialog > .actions {
     padding: 10px;
   }
   .scene-controls label {
-    font-size: 9px;
+    font-size: 12px;
   }
   .scene-caption {
     flex-direction: column;
     gap: 3px;
-    font-size: 7px;
+    font-size: 12px;
   }
   .aircraft-grid {
     grid-template-columns: 1fr;
@@ -1645,10 +1773,10 @@ dialog > .actions {
     overflow: auto;
   }
   .mission-row .badge {
-    font-size: 9px;
+    font-size: 12px;
   }
   .mission-row strong {
-    font-size: 11px;
+    font-size: 13px;
   }
   .control-list {
     grid-template-columns: 1fr;
@@ -1665,7 +1793,7 @@ dialog > .actions {
     margin-left: 30px;
   }
   .console-footer {
-    font-size: 7px;
+    font-size: 12px;
     letter-spacing: 0.5px;
   }
   .assistant {
@@ -1678,10 +1806,10 @@ dialog > .actions {
     gap: 12px;
   }
   .service-list p {
-    font-size: 11px;
+    font-size: 13px;
   }
   .service-list .badge {
-    font-size: 9px;
+    font-size: 12px;
   }
   .service-list svg {
     display: none;
@@ -1707,7 +1835,7 @@ dialog > .actions {
     padding: 0 5px;
   }
   .topbar {
-    font-size: 10px;
+    font-size: 12px;
   }
   .metric strong {
     font-size: 25px;

@@ -92,6 +92,10 @@ def summarize_report(text):
         })
     if frames:
         result["frames"] = frames
+    # os_fault_with_payload writes a simulated report and lets the process run on.
+    # Mark it, so a recorded fault is not mistaken for the process ending.
+    if frames and frames[0]["symbol"] == "os_fault_with_payload":
+        result["non_fatal_fault"] = True
     return result
 
 
@@ -99,11 +103,16 @@ def summarize(directory, since):
     reports = []
     for path in sorted(Path(directory).glob("*.ips")):
         try:
-            if path.stat().st_mtime < since:
+            written = path.stat().st_mtime
+            if written < since:
                 continue
             summary = summarize_report(path.read_text(errors="replace"))
         except OSError:
             continue
+        if summary and since > 0:
+            # Whole seconds after the test started, to line a report up with the
+            # account checkpoints' own timings.
+            summary["written_after_seconds"] = min(99_999, int(written - since))
         if summary and summary not in reports:
             reports.append(summary)
     return {"crash_reports": reports[:4]}

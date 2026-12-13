@@ -18,17 +18,18 @@ import BenchPanel from "./src/BenchPanel.jsx";
 import AccountHome from "./src/AccountHome.jsx";
 import {privateStore} from "./src/mobile-account.mjs";
 import ObservationLog from "./src/ObservationLog.jsx";
+import BrandLockup from "./src/BrandLockup.jsx";
 
 const TABS = ["Plan", "Monitor", "Video", "Missions", "Aircraft"];
 const STORAGE_WARNING = "Encrypted storage unavailable. Drafts are not saved.";
 const palette = dark => dark ? {
   canvas:"#0B1823", surface:"#132638", text:"#F2FAFC", muted:"#B8CBD3",
   border:"#365164", brand:"#6CE4C4", brandText:"#062F29", accent:"#2A7890",
-  rail:"#0D1E2A", danger:"#FFC6A3",
+  rail:"#0D1E2A", danger:"#FFC6A3", brandSoft:"#A8E6D6",
 } : {
   canvas:"#F1F7F7", surface:"#FFFFFF", text:"#16313F", muted:"#4C626E",
   border:"#CCDDE1", brand:"#006D60", brandText:"#FFFFFF", accent:"#DDECEB",
-  rail:"#E7F2F1", danger:"#A34A1A",
+  rail:"#E7F2F1", danger:"#A34A1A", brandSoft:"#2A786E",
 };
 function RouteSketch({ points, marker, colors }) {
   const all = points.length ? points : DEMO_ROUTE;
@@ -151,7 +152,7 @@ function Screen({account, colors, openAccount}) {
   return <SafeAreaView style={[styles.root,{backgroundColor:colors.canvas}]} edges={["top","bottom"]}>
     <StatusBar barStyle={colors.canvas==="#0B1823"?"light-content":"dark-content"}/>
     <View style={[styles.header,{borderBottomColor:colors.border,borderBottomWidth:1}]}>
-      <Text style={[styles.eyebrow,{color:colors.brand}]}>ONESA / FIELD OPERATIONS</Text>
+      <BrandLockup colors={colors}/>
       <Text style={[styles.brand,{color:colors.text}]}>Drone Mission Control</Text>
       {openAccount
         ? <Button secondary colors={colors} onPress={openAccount}>{account ? account.email : "Onesa account"}</Button>

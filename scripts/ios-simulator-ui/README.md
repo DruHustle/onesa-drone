@@ -79,6 +79,18 @@ test, `ONESA_IOS_UI_CRASH_REPORTS` summarizes host crash reports written since t
 test began for the runner, app, browser, SpringBoard, test manager or accessibility
 processes. It keeps only allowlisted exception, signal and termination names, the
 integer code, fixed message categories and code symbols, never paths or messages.
+Each summary also gives the whole seconds after the test began when the report was
+written. A report whose faulting frame is `os_fault_with_payload` is marked
+`non_fatal_fault`: the system recorded an API misuse and the process kept running,
+so it does not explain a later failed step. The app's XPC misuse fault on the first
+sign-in tap is one of these.
+
+When the warm sign-in returns to a signed-out account screen, the account probe also
+reports the app's fixed notices for a session it could not establish or keep, a
+timeout and an unexpected failure. The app shows those fixed notices instead of
+platform, network or Keychain error text, so the probe can name every outcome.
+The fixture holds the warm exchange response while it checks the new session's
+subject, without blocking its other ports or the test's receipt reads.
 
 The Debug test build disables the compiler index store to keep disposable editor
 index records from exhausting runner storage. All source compilation and the
