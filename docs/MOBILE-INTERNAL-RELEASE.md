@@ -2,21 +2,37 @@
 
 The repository owns `.github/workflows/mobile-internal-release.yml` and its local
 `scripts/mobile_release/` implementation. Pull requests run credential-free native
-source and release-contract checks. Publication is an explicit `workflow_dispatch`
+source and release-contract checks.
+
+For a read-only preflight, select **Run workflow** on `main` and leave the platform
+at **validate**. Leave the source and build number empty. The job verifies the
+independent product checks on current main and runs native source and release
+contract tests. It never enters a signing environment or uploads to a store. An
+optional full SHA must match current main. This result excludes signing, store
+access and installation testing.
+
+To publish internally, explicitly choose a destination in `workflow_dispatch`
 on **current main**, with the exact reviewed `source_sha`, a deliberately chosen
 unused positive `build_number`, and `android`, `ios`, or `both`.
 
-For `android` or `both`, an authorized operator must inspect this app's Google
+For a first manual Play Console upload, select `android-console` with a reviewed
+main SHA and unused build number. The Android signing environment verifies the
+upload certificate, the signed bundle bytes and the prepared source. After a
+successful run, download the seven-day `internal-android` artifact and extract
+`upload.aab` and its receipt. This mode skips Google publisher credentials and
+all store submissions. Use the existing internal track for subsequent API uploads.
+
+For every Android destination, an authorized operator must inspect this app's Google
 Play Console Publishing overview immediately before dispatch. Confirm there are
 no unrelated changes ready to send for review and no concurrent Console/API writer.
 Set `play_console_reviewed=true` only after that fresh observation. The input
-defaults to false on every dispatch; an unset or false value stops Android/both
+defaults to false on every dispatch; an unset or false value stops all Android destinations
 before build or signing work. This is an operational check that an already
 authorized operator or assistant can perform, not a request for new permission.
 If the Console state cannot be checked, leave the input false and do not dispatch
 Android. An iOS-only release does not require this Google Play observation.
 
-Android/both releases also require `GITHUB_RUN_ATTEMPT=1`. GitHub's **Re-run jobs**
+All Android destinations also require `GITHUB_RUN_ATTEMPT=1`. GitHub's **Re-run jobs**
 reuses old inputs, so it cannot supply a fresh Console observation. The early
 workflow gate and uploader both reject missing, malformed or later attempts.
 Inspect any previous provider outcome first, then make a new dispatch after
@@ -30,6 +46,11 @@ Record that counter with the source SHA; the pipeline does not guess a new versi
 or change the checked-in product version. Existing release, staged acceptance and
 hardware gates still apply before dispatch. Internal beta distribution does not
 establish public launch or physical-device acceptance.
+
+The source check reads the current `main` reference and check runs with the
+workflow's read-only GitHub token on public and private repositories. It leaves
+checkout credentials disabled and stops if the reference cannot be confirmed
+or has moved since dispatch.
 
 The `requiredChecks` list in `.github/mobile-release.json` names the product CI
 checks that must have completed successfully on that exact main SHA. The workflow
@@ -47,7 +68,17 @@ tracked changes, staged changes and unexpected untracked source block signing or
 upload. The signed receipt binds the prepared-source snapshot digest as well as
 the artifact digest; the previous unconditional dirty-tree exception is absent.
 
-## Existing identity
+The Android build clears template signing before the Android plugin locks its
+release configuration. The signer still rejects pre-signed bundles. Both native
+packages must contain a nonempty JavaScript bundle with the expected product
+origin marker. Installed sign-in and connectivity need separate checks.
+
+## Store identity
+
+**Onesa Drone** uses `onesa.drone` as both the iOS bundle identifier and the
+Android application ID. Use matching store records and signing profiles.
+The separate Android test build uses `onesa.drone.bench`. Keep the sign-in
+callback at `onesadrone://account/callback`.
 
 See `.github/mobile-release.json` for this product's package, Xcode target and app ID.
 A mismatched package, version, signing certificate, Apple team or provisioning
@@ -77,9 +108,7 @@ key, reset request, certificate or new store record is generated. The unsigned A
 must have no signer; the signed output must match the pinned upload certificate and
 pass strict signature and bundle validation. React Native ARM64 libraries must meet
 16 KB load alignment. CI-only Gradle limits are 4 GiB and two workers; normal project
-settings are unchanged. If Maven Central refuses the runner, the Gradle wrapper
-resolves Maven Central coordinates from Google's Maven Central mirror and says so in
-the build log (see `docs/dependency-provenance.md`).
+settings are unchanged.
 
 For Capacitor, both the AAB and exported IPA must contain the existing app ID,
 the pinned customer API origin, a nonempty bundled index and every JavaScript
