@@ -154,7 +154,7 @@ test("public sign-in shows separate mobile release availability without sending 
     if (href) {
       await expect(link).toHaveAttribute("href", href);
     } else {
-      await expect(downloads.getByText(label + " · Unavailable")).toBeVisible();
+      await expect(downloads.getByText(label + " · Coming soon")).toBeVisible();
       await expect(link).toHaveCount(0);
     }
   }

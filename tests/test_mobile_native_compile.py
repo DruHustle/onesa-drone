@@ -365,9 +365,9 @@ exit 8
         return app
 
     def test_android_requires_debug_identity_and_actual_arm64_native_payload(self):
-        badging = "package: name='eu.onesa.drone' versionCode='1'\napplication-debuggable\n"
+        badging = "package: name='onesa.drone' versionCode='1'\napplication-debuggable\n"
         self.assertEqual(native.android_identity(self.android(), badging)["architecture"], "arm64-v8a")
-        for invalid in (badging.replace("eu.onesa.drone", "eu.onesa.other"),
+        for invalid in (badging.replace("onesa.drone", "eu.onesa.other"),
                         badging.replace("application-debuggable", "")):
             with self.subTest(invalid=invalid), self.assertRaises(ValueError):
                 native.android_identity(self.android(), invalid)
@@ -376,7 +376,7 @@ exit 8
                 native.android_identity(self.android(**kwargs), badging)
 
     def test_apk_symlink_member_is_refused(self):
-        badging = "package: name='eu.onesa.drone' versionCode='1'\napplication-debuggable\n"
+        badging = "package: name='onesa.drone' versionCode='1'\napplication-debuggable\n"
         apk = self.android()
         with zipfile.ZipFile(apk, "a") as archive:
             item = zipfile.ZipInfo("secret-link")
@@ -651,7 +651,7 @@ exit 8
         apk = self.root / native.MOBILE_PATH / "android/app/build/outputs/apk/debug/app-debug.apk"
         apk.parent.mkdir(parents=True)
         apk.write_bytes(self.android().read_bytes())
-        badging = "package: name='eu.onesa.drone' versionCode='1'\napplication-debuggable\n"
+        badging = "package: name='onesa.drone' versionCode='1'\napplication-debuggable\n"
         with patch.object(native, "locked_inputs", return_value={}), \
                 patch.object(native, "source_unchanged"), \
                 patch.object(native, "command", side_effect=["v24.22.1", badging]), \
@@ -676,9 +676,9 @@ exit 8
         apk = self.root / native.MOBILE_PATH / "android/app/build/outputs/apk/release/app-release.apk"
         apk.parent.mkdir(parents=True)
         apk.write_bytes(self.android(native_compression=zipfile.ZIP_DEFLATED, hermes=True).read_bytes())
-        badging = ("package: name='eu.onesa.drone.bench' versionCode='1'\n"
+        badging = ("package: name='onesa.drone.bench' versionCode='1'\n"
                    "application-label:'Onesa Drone Bench'\n"
-                   "launchable-activity: name='eu.onesa.drone.MainActivity' label='' icon=''\n")
+                   "launchable-activity: name='onesa.drone.MainActivity' label='' icon=''\n")
         signer = ("Verified using v2 scheme (APK Signature Scheme v2): true\nNumber of signers: 1\n"
                   f"Signer #1 certificate SHA-256 digest: {native.BENCH_CERT_SHA256}")
         manifest = "    E: application (line=51)\n      A: android:extractNativeLibs(0x010104ea)=(type 0x12)0xffffffff"
@@ -735,9 +735,9 @@ exit 8
                 native.bench_native_library_extraction(application + "\n" + false_setting)
         with self.assertRaisesRegex(ValueError, "manifest missing"):
             native.bench_native_library_extraction("")
-        badging = ("package: name='eu.onesa.drone.bench' versionCode='1'\n"
+        badging = ("package: name='onesa.drone.bench' versionCode='1'\n"
                    "application-label:'Onesa Drone Bench'\n"
-                   "launchable-activity: name='eu.onesa.drone.MainActivity' label='' icon=''")
+                   "launchable-activity: name='onesa.drone.MainActivity' label='' icon=''")
         # The prior APK had correct ARM64 binaries and Hermes bytecode but stored
         # its shared libraries uncompressed. Mixed compression also fails the check.
         with patch.object(native, "embedded_hermes", return_value={}):
@@ -791,12 +791,12 @@ exit 8
         strings = self.root / "app/src/main/res/values/strings.xml"
         manifest = self.root / "app/src/main/AndroidManifest.xml"
         strings.parent.mkdir(parents=True)
-        gradle.write_text("namespace 'eu.onesa.drone'\napplicationId 'eu.onesa.drone'\n" + native.EXPO_ENTRY)
+        gradle.write_text("namespace 'onesa.drone'\napplicationId 'onesa.drone'\n" + native.EXPO_ENTRY)
         strings.write_text('<resources><string name="app_name">Onesa Drone</string></resources>')
         manifest.write_text('<data android:scheme="onesadrone"/>')
         native.configure_bench(self.root)
-        self.assertIn("namespace 'eu.onesa.drone'", gradle.read_text())
-        self.assertIn("applicationId 'eu.onesa.drone.bench'", gradle.read_text())
+        self.assertIn("namespace 'onesa.drone'", gradle.read_text())
+        self.assertIn("applicationId 'onesa.drone.bench'", gradle.read_text())
         self.assertIn('entryFile = new File(projectRoot, "bench-entry.jsx")', gradle.read_text())
         self.assertIn('Onesa Drone Bench</string>', strings.read_text())
         self.assertEqual(manifest.read_text(), '<data android:scheme="onesadrone-bench"/>')

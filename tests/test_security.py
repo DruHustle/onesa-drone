@@ -1,4 +1,5 @@
 import time
+import pytest
 import secrets
 from contextlib import contextmanager
 from sqlalchemy import select
@@ -275,3 +276,68 @@ def test_rate_limiter_window_ignores_wall_clock_rollback(monkeypatch):
     # The next monotonic minute is the only event that clears the window.
     clock["monotonic"] = 180.0
     limiter.check("login-account:clock-test", limit=1)
+
+
+
+def test_version_reports_only_a_full_source_commit(stack):
+    from backend.app.main import SOURCE_COMMIT, published_source
+
+    body = stack["client"].get("/api/v1/version").json()
+    assert body == {"source_commit": SOURCE_COMMIT, "mode": "simulation"}
+    assert published_source("a" * 40) == "a" * 40
+    for value in ["A" * 40, "a" * 39, "a" * 40 + "\n", "unqualified-local-build", ""]:
+        assert published_source(value) == "unknown"
+
+
+def test_rate_limit_identity_trusts_only_the_configured_ingress_peer():
+    from types import SimpleNamespace
+
+    from backend.app.security import client_address
+
+    def request(peer, header=None):
+        return SimpleNamespace(
+            client=SimpleNamespace(host=peer) if peer else None,
+            headers={"cf-connecting-ip": header} if header is not None else {},
+        )
+
+    trusted = ("172.30.0.1",)
+    assert client_address(request("172.30.0.1", "203.0.113.7"), trusted) == "203.0.113.7"
+    assert client_address(request("172.30.0.1", " 2001:db8::1 "), trusted) == "2001:db8::1"
+    # A direct caller cannot choose its bucket, and junk never becomes a key.
+    assert client_address(request("198.51.100.9", "203.0.113.7"), trusted) == "198.51.100.9"
+    assert client_address(request("172.30.0.1", "203.0.113.7, 10.0.0.1"), trusted) == "172.30.0.1"
+    assert client_address(request("172.30.0.1"), trusted) == "172.30.0.1"
+    assert client_address(request("172.30.0.1", "203.0.113.7"), ()) == "172.30.0.1"
+    assert client_address(request(None, "203.0.113.7"), trusted) == "unknown"
+
+
+def test_trusted_proxy_setting_requires_exact_addresses():
+    from backend.app.config import Settings
+
+    Settings(database_url="sqlite:///./unused.db", trusted_proxies=("127.0.0.1", "::1")).validate()
+    for value in [("172.30.0.0/16",), ("tunnel",), ("10.0.0.1 ",)]:
+        with pytest.raises(ValueError, match="exact IP"):
+            Settings(database_url="sqlite:///./unused.db", trusted_proxies=value).validate()
+
+
+def test_tunnel_clients_get_separate_request_budgets(tmp_path, monkeypatch):
+    from types import SimpleNamespace
+
+    from fastapi.testclient import TestClient
+
+    from backend.app import security
+    from backend.app.config import Settings
+    from backend.app.main import create_app
+
+    # Hold the limiter inside one fixed minute: 300 requests on a slow runner can
+    # otherwise cross a window boundary and reset the budget mid-test.
+    monkeypatch.setattr(security, "time", SimpleNamespace(monotonic=lambda: 6000.0))
+    app = create_app(
+        Settings(database_url=f"sqlite:///{tmp_path}/proxy.db", worker=False, trusted_proxies=("172.30.0.1",))
+    )
+    app.state.store.initialize()
+    with TestClient(app, client=("172.30.0.1", 50000)) as client:
+        for _ in range(300):
+            assert client.get("/api/v1/health", headers={"CF-Connecting-IP": "203.0.113.7"}).status_code == 200
+        assert client.get("/api/v1/health", headers={"CF-Connecting-IP": "203.0.113.7"}).status_code == 429
+        assert client.get("/api/v1/health", headers={"CF-Connecting-IP": "203.0.113.8"}).status_code == 200

@@ -3,6 +3,8 @@ import json
 import secrets
 import time
 import logging
+import os
+import re
 import resource
 import sys
 from concurrent.futures import ThreadPoolExecutor
@@ -19,7 +21,7 @@ from .monitoring import Hysteresis
 from .config import Settings
 from .db import Store
 from .models import Tenant, User, Session, Aircraft, Mission, MissionEvent, Audit, Telemetry, Incident
-from .security import digest, password_hash, password_valid, Limiter, DUMMY_HASH, HASH_PREFIX
+from .security import client_address, digest, password_hash, password_valid, Limiter, DUMMY_HASH, HASH_PREFIX
 from . import onesa_identity as identity_protocol
 from .identity import (
     IdentityService,
@@ -62,6 +64,14 @@ from integrations.mavlink.plan import PlanError, preview_plan
 
 log = logging.getLogger("onesa.drone")
 REQUEST_BODY_SECONDS = 5
+
+
+def published_source(value: str) -> str:
+    """Publish only a full lowercase commit identity; anything else is unknown."""
+    return value if re.fullmatch(r"[0-9a-f]{40}", value) else "unknown"
+
+
+SOURCE_COMMIT = published_source(os.getenv("DRONE_SOURCE_COMMIT", ""))
 REQUEST_BODY_BYTES = 16384
 
 
@@ -193,7 +203,7 @@ def create_app(settings=None):
         request.state.correlation = correlation
         start = time.monotonic()
         try:
-            limiter.check(request.client.host if request.client else "unknown", 300)
+            limiter.check(client_address(request, cfg.trusted_proxies), 300)
             size = request.headers.get("content-length", "0")
             if (
                 not size.isascii()
@@ -340,13 +350,19 @@ def create_app(settings=None):
         except SQLAlchemyError:
             raise HTTPException(503, "Storage unavailable")
 
+    @app.get("/api/v1/version")
+    async def version():
+        # The image records its exact source; operators compare it with the release.
+        return {"source_commit": SOURCE_COMMIT, "mode": "simulation"}
+
     @app.post("/api/v1/auth/login")
     def login(data: Login, request: Request, response: Response):
         origin(request)
         if identity_service:
             raise HTTPException(409, "Use your shared Onesa account to sign in")
-        limiter.check("login:" + ((request.client.host if request.client else "") + data.email.lower()), 6)
-        limiter.check("login-peer:" + (request.client.host if request.client else "unknown"), 12)
+        peer = client_address(request, cfg.trusted_proxies)
+        limiter.check("login:" + peer + data.email.lower(), 6)
+        limiter.check("login-peer:" + peer, 12)
         limiter.check("login-account:" + digest(data.email.strip().lower()), 6)
         with store.transaction() as db:
             u = db.scalar(select(User).where(User.email == data.email.strip().lower()))
@@ -397,7 +413,7 @@ def create_app(settings=None):
         origin(request)
         if not identity_service:
             raise HTTPException(404, "Shared sign-in is not configured")
-        limiter.check("identity-login:" + (request.client.host if request.client else "unknown"), 12)
+        limiter.check("identity-login:" + client_address(request, cfg.trusted_proxies), 12)
         previous = auth(request) if data.reauthenticate else None
         pending = identity_service.begin(previous, request.cookies.get("drone_session", ""))
         response.set_cookie(
@@ -441,6 +457,10 @@ def create_app(settings=None):
             if is_mobile_state(state):
                 return mobile_callback(identity_service, state, code, error)
             pending = identity_service.consume(state, request.cookies.get(TRANSACTION_COOKIE, ""))
+            if error == "access_denied":
+                # The account service refused this product (for example an unverified
+                # email or no Drone access). Never echo the upstream description.
+                raise identity_protocol.IdentityError("identity_access_denied", "Onesa did not allow Drone access")
             if error:
                 raise identity_protocol.IdentityError("identity_cancelled", "Sign-in was cancelled")
             central_token = identity_service.exchange(code, pending)

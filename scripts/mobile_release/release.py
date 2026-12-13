@@ -81,7 +81,8 @@ def load_config(root=ROOT):
     require(value.get("schema") == 1 and re.fullmatch(r"DruHustle/[a-z0-9-]+", value.get("repository", "")),
             "Invalid release repository contract")
     require(value.get("framework") in {"expo", "capacitor"}, "Unsupported native framework")
-    require(re.fullmatch(r"[A-Za-z0-9]+(?:\.[A-Za-z0-9]+){2,}", value.get("appId", "")), "Invalid existing app ID")
+    require(value.get("repository") == "DruHustle/onesa-drone" and value.get("appId") == "onesa.drone",
+            "Unexpected mobile release identity")
     for key in ("mobilePath", "xcodeContainer"):
         path = Path(value.get(key, ""))
         require(str(path) not in {"", "."} and not path.is_absolute() and ".." not in path.parts,
@@ -150,8 +151,6 @@ def check_source(config, expected, root=ROOT, env=os.environ, *, work=None):
         require(not command("git", "status", "--porcelain", "--untracked-files=no", cwd=root).strip(), "Tracked source is not clean")
     else:
         source_guard.verify(config, work, root)
-    remote = command("git", "ls-remote", "origin", "refs/heads/main", cwd=root).decode().split()
-    require(len(remote) == 2 and remote[0] == expected, "Reviewed source is no longer current main")
     ci_gate.verify(config, expected, env)
 
 

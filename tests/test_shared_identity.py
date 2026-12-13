@@ -339,6 +339,9 @@ def test_workspace_role_is_capped_by_live_product_role(shared):
     client = shared["client"]
     assert client.get("/api/v1/auth/me").json()["role"] == "admin"
     assert client.get("/api/v1/users").status_code == 200
+    state["identity"] = replace(state["identity"], product_roles={"drone": "administrator"})
+    assert client.get("/api/v1/auth/me").json()["role"] == "admin"
+    assert client.get("/api/v1/users").status_code == 200
     state["identity"] = replace(state["identity"], product_roles={"drone": "operator"})
     assert client.get("/api/v1/auth/me").json()["role"] == "operator"
     assert client.get("/api/v1/users").status_code == 403
@@ -385,6 +388,22 @@ def test_callback_rejects_foreign_issuer_unknown_fields_and_duplicates(shared, p
     )
     assert response.headers["location"] == "/?account_error=identity_callback_invalid"
     assert not shared["state"]["exchanges"]
+
+
+@pytest.mark.parametrize(
+    ("error", "code"),
+    [("access_denied", "identity_access_denied"), ("login_required", "identity_cancelled")],
+)
+def test_provider_refusal_is_reported_without_exchanging_or_echoing_upstream_text(shared, error, code):
+    query = begin(shared)
+    response = shared["client"].get(
+        "/api/v1/auth/identity/callback",
+        params={"state": query["state"][0], "error": error, "error_description": "<script>secret</script>"},
+        follow_redirects=False,
+    )
+    assert response.headers["location"] == "/?account_error=" + code
+    assert not shared["state"]["exchanges"]
+    assert shared["client"].get("/api/v1/auth/me").status_code == 401
 
 
 def test_admin_step_up_uses_real_auth_time_and_preserves_chosen_workspace(shared):

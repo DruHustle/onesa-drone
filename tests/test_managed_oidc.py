@@ -90,9 +90,31 @@ def test_provider_exchange_and_local_key_restart(signed):
     ("changes", "profile"),
     [
         ({"aud": "other"}, {}),
+        ({"aud": ["https://api.drone.example", "https://api.robot.example"]}, {}),
+        ({"aud": ["https://api.drone.example", "https://auth.onesa.eu/other"]}, {}),
+        ({"aud": ["https://api.drone.example", "http://auth.onesa.eu/userinfo"]}, {}),
+        ({"aud": ["https://api.drone.example", "https://auth.onesa.eu/userinfo?x=1"]}, {}),
+        ({"aud": ["https://api.drone.example", "https://auth.onesa.eu/userinfo#x"]}, {}),
+        ({"aud": ["https://api.drone.example", "https://user@auth.onesa.eu/userinfo"]}, {}),
+        (
+            {
+                "aud": [
+                    "https://api.drone.example",
+                    "https://auth.onesa.eu/userinfo",
+                    "https://onesa.eu.auth0.com/userinfo",
+                ]
+            },
+            {},
+        ),
+        ({"aud": ["https://api.drone.example", "https://api.drone.example"]}, {}),
+        ({"aud": ["other", "https://auth.onesa.eu/userinfo"]}, {}),
+        ({"aud": ["https://auth.onesa.eu/userinfo"]}, {}),
+        ({"aud": []}, {}),
         ({NS + "products": ["ai"]}, {}),
         ({NS + "user_id": "member@example.com"}, {}),
         ({NS + "roles": ["admin"]}, {}),
+        ({NS + "roles": ["administrator"]}, {}),
+        ({NS + "roles": ["administrator"], NS + "mfa_time": int(time.time()) - 900}, {}),
         ({"exp": int(time.time()) + 600}, {}),
         ({"exp": 10}, {}),
         ({}, {"sub": "other"}),
@@ -106,8 +128,20 @@ def test_mismatch_or_privilege_denied(signed, changes, profile):
         validate(config, json.dumps(pair(changes, profile)))
 
 
+def test_auth0_userinfo_audience_is_accepted(signed):
+    # Auth0 issues [API, /userinfo] whenever `openid` is requested with an audience.
+    config, uid, pair = signed
+    for aud in (
+        [config.audience, "https://auth.onesa.eu/userinfo"],
+        ["https://auth.onesa.eu/userinfo", config.audience],
+        [config.audience, "https://onesa.eu.auth0.com/userinfo"],
+    ):
+        identity = validate(config, json.dumps(pair({"aud": aud})))
+        assert identity.subject == uid and identity.product_roles == {"drone": "viewer"}
+
+
 @pytest.mark.parametrize("additional", [[], ["https://other-product.example"]])
-def test_resource_token_audience_must_be_one_exact_string(signed, additional):
+def test_resource_token_audience_is_exact_or_the_auth0_userinfo_pair(signed, additional):
     config, _, pair = signed
     with pytest.raises(IdentityError):
         validate(config, json.dumps(pair({"aud": [config.audience, *additional]})))
@@ -199,3 +233,10 @@ def test_web_and_native_callbacks_preserve_local_workspace_when_issuer_is_unavai
         with store.transaction() as db:
             db.delete(db.get(ManagedMembership, (stable, allowed_id)))
         assert client.get("/api/v1/operations").status_code == 403
+
+
+@pytest.mark.parametrize("role", ["admin", "administrator"])
+def test_product_administrator_with_recent_mfa_is_accepted(signed, role):
+    config, uid, pair = signed
+    account = validate(config, json.dumps(pair({NS + "roles": [role], NS + "mfa_time": int(time.time()) - 10})))
+    assert account.subject == uid and account.amr == ("mfa",) and account.product_roles == {"drone": role}

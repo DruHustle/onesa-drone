@@ -31,7 +31,7 @@ GRADLE_SHA256 = "2ab2958f2a1e51120c326cad6f385153bb11ee93b3c216c5fccebfdfbb7ec6c
 ANDROID_VERSIONS = {"compileSdk": "37", "buildTools": "37.0.0", "ndkVersion": "27.1.12297006"}
 FILE_LIMIT = 256 * 1024 * 1024
 BUNDLE_LIMIT = 512 * 1024 * 1024
-APP_ID = "eu.onesa.drone"
+APP_ID = "onesa.drone"
 APP_NAME = "OnesaDrone"
 BENCH_APP_ID = APP_ID + ".bench"
 BENCH_LABEL = "Onesa Drone Bench"
@@ -233,7 +233,7 @@ def android_identity(apk, badging, *, bench=False):
                 "configuration": "release" if bench else "debug"}
     if bench:
         require(f"application-label:'{BENCH_LABEL}'" in badging.splitlines()
-                and re.search(r"^launchable-activity: name='eu\.onesa\.drone\.MainActivity' ", badging, re.M),
+                and re.search(r"^launchable-activity: name='onesa\.drone\.MainActivity' ", badging, re.M),
                 "Expected the bench label and launch activity")
     with zipfile.ZipFile(apk) as archive:
         entries = archive.infolist()

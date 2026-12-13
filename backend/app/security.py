@@ -1,9 +1,27 @@
 import hashlib
+import ipaddress
 import secrets
 import hmac
 import time
 from threading import Lock
 from fastapi import HTTPException
+
+
+def client_address(request, trusted_proxies=()):
+    """Rate-limit identity of the caller.
+
+    Only an exactly configured local ingress peer may name the client, and only
+    through Cloudflare's CF-Connecting-IP, which the edge overwrites. Any other
+    peer, or an unparseable header, keeps the direct peer address.
+    """
+    peer = request.client.host if request.client else "unknown"
+    if peer in trusted_proxies:
+        forwarded = request.headers.get("cf-connecting-ip", "").strip()
+        try:
+            return str(ipaddress.ip_address(forwarded))
+        except ValueError:
+            pass
+    return peer
 
 
 def digest(value):
