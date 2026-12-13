@@ -1,11 +1,14 @@
 import { registerWithOnesa } from "../registration.mjs";
-import React, { useCallback, useEffect, useRef, useState } from "react";
+import React, { useMemo, useEffect, useRef, useState } from "react";
 import { AppState, Linking, Platform, ScrollView, Text, View } from "react-native";
 import { SafeAreaView } from "react-native-safe-area-context";
 import * as SecureStore from "expo-secure-store";
 import * as WebBrowser from "expo-web-browser";
 import { Body, Button, Panel, styles } from "./field-ui.jsx";
-import { SESSION_KEY, requestAccount, signIn } from "./mobile-account.mjs";
+import { SESSION_KEY, createAccountRefresh, requestAccount, signIn, verifyAccount } from "./mobile-account.mjs";
+
+const reconnectNotice =
+  "Reconnect to verify your Onesa account, or sign out to use the device planner.";
 
 export default function AccountHome({ colors, children }) {
   const [account, setAccount] = useState(null);
@@ -16,26 +19,26 @@ export default function AccountHome({ colors, children }) {
   const [notice, setNotice] = useState("");
   const revision = useRef(0);
   const workingRef = useRef(false);
-  const refresh = useCallback(async () => {
-    const attempt = ++revision.current;
+  const refresh = useMemo(() => createAccountRefresh(revision, async (attempt) => {
     try {
       const session = await SecureStore.getItemAsync(SESSION_KEY);
       const profile = session
-        ? await requestAccount("/account", { session })
+        ? await verifyAccount(session, {
+            current: () => attempt === revision.current,
+          })
         : null;
       if (attempt !== revision.current) return;
       if (profile && !/^[a-f0-9]{64}$/.test(profile.storage_scope))
         throw Error("Invalid account response.");
       setAccount(profile);
+      setNotice((previous) => previous === reconnectNotice ? "" : previous);
       setInitialized(true);
       setLocked(false);
     } catch (error) {
       if (attempt !== revision.current) return;
       setLocked(true);
       setOpened(true);
-      setNotice(
-        "Reconnect to verify your Onesa account, or sign out to use the device planner.",
-      );
+      setNotice(reconnectNotice);
       if (error.status === 401 || error.status === 403) {
         await SecureStore.deleteItemAsync(SESSION_KEY);
         if (attempt !== revision.current) return;
@@ -45,7 +48,7 @@ export default function AccountHome({ colors, children }) {
         setNotice(error.message);
       }
     }
-  }, []);
+  }), []);
   useEffect(() => {
     refresh();
     const sub = AppState.addEventListener("change", (state) => {
@@ -57,7 +60,8 @@ export default function AccountHome({ colors, children }) {
       }
     });
     const timer = setInterval(() => {
-      if (!workingRef.current && AppState.currentState === "active") refresh();
+      if (!workingRef.current && AppState.currentState === "active")
+        refresh({ periodic: true });
     }, 30000);
     return () => {
       revision.current++;
