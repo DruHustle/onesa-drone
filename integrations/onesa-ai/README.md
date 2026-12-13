@@ -26,7 +26,7 @@ header/cookie credential syntax fail before history is transmitted. Its result a
 retains the supplied inference backend and request identifier. Contradictory mock/real
 metadata cannot become a successful advisory. Unknown provenance remains unknown.
 
-This transport is a reviewed source copy of AI Platform `app/consumer.py`, SHA256
+This transport is a reviewed copy of `app/consumer.py` from Onesa AI, SHA256
 `0a0727e6beae63dd011def7bb4b68bf5c31a735b4ddb9f3e8a8e7a4688720829`.
 Builds use only local bytes and locked httpx; no sibling package or shared runtime is
 imported. Updates need a new inspected copy/hash, independent checks and rollback.
@@ -41,7 +41,7 @@ budget includes connection and response reads. Failure returns the clearly label
 existing local summary; it never sends data to another AI provider. Names, routes,
 recipient tokens and user identifiers are omitted from the operational context.
 
-MCP is a separate tool/context boundary. AI Platform's optional local stdio bridge
+MCP is a separate tool/context boundary. Onesa AI's optional local stdio bridge
 currently exposes only explicitly allowed arithmetic/text-statistics tools. This
 Drone adapter registers no MCP mission or aircraft tools, and model text cannot
 authorize, mutate or launch a mission. Robot/Drone safety stays independent.

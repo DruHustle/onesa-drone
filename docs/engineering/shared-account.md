@@ -1,7 +1,7 @@
 # Shared Onesa account
 
 The optional shared sign-in uses the existing Company Portal as the account
-authority for AI Platform, Company Portal, Drone and Robot. A person registers
+authority for Onesa AI, Company Portal, Drone and Robot. A person registers
 once. The central administrator assigns application access and Drone workspace
 memberships; Drone never creates another password or matches an existing local
 account by email. A centrally granted Onesa administrator can administer Drone
