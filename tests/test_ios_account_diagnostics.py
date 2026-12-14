@@ -115,6 +115,18 @@ Test Case '-[OnesaDroneSimulatorUI.AccountTests testPortalSignInAndSystemCallbac
                           for n in range(40))
         self.assertEqual(len(summarize(many)["xctest_timeline"]), 16)
 
+    def test_verification_progress_is_distinct_from_returned_identity(self):
+        result = summarize("""
+ONESA_ACCOUNT_CHECKPOINT member:cold:submitted
+ONESA_ACCOUNT_CHECKPOINT member:cold:session-verifying
+ONESA_ACCOUNT_CHECKPOINT member:cold:session-verifying
+ONESA_ACCOUNT_CHECKPOINT member:cold:session-verifying-extra
+ONESA_ACCOUNT_CHECKPOINT member:cold:identity-returned
+""")
+        self.assertEqual(result["checkpoints"], [
+            "member:cold:submitted", "member:cold:session-verifying", "member:cold:identity-returned",
+        ])
+
     def test_tolerated_element_read_issues_keep_their_fixed_kind_and_checkpoint(self):
         result = summarize("""
 Test Case '-[OnesaDroneSimulatorUI.AccountTests testPortalSignInAndSystemCallback]' started.

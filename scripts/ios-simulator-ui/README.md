@@ -92,6 +92,16 @@ app, as fixed names: the account heading, the planner's account entry, "Open my
 field planner", an app or SpringBoard alert, an app sheet, the password prompt, or a
 React Native development error overlay.
 
+After a cold sign-in, the browser callback and the stored-session check have
+separate 45-second windows. Only after the code exchange and the Keychain write does
+the app lock its account screen while still contacting Onesa: a disabled `Check
+connection` beside "Contacting Onesa…". Seeing that ends the callback wait and prints
+`session-verifying`. The account reads then get their own window: three 12-second
+reads and the 1.5- and 3-second backoffs take up to 40.5 seconds. A fast check goes
+straight to the requested identity. An enabled `Check connection` is the final
+reconnect prompt and does not count. The test still requires the requested identity,
+role, private planner and Keychain relaunch.
+
 The administrator's cold account step has failed differently on hosted runners:
 about two seconds after its first fixture read began, xcodebuild restarted the test
 runner, with no account test source line and no tolerated stall. That is a runner

@@ -924,13 +924,32 @@ final class AccountTests: XCTestCase {
         // save it. That prompt is modal and hides the app's account screen from
         // XCTest. Decline it once; the wait must still find the returned account.
         var declinedPasswordSave = false
-        let returned = waitFor({
+        func declinePasswordSave() {
+            guard !declinedPasswordSave, let notNow = passwordSavePrompt() else { return }
+            notNow.tap()
+            declinedPasswordSave = true
+            checkpoint("password-save-declined")
+        }
+        // Login starts unlocked. Only after the code exchange and the Keychain
+        // write does the account screen lock while still contacting Onesa: a
+        // disabled Check connection beside "Contacting Onesa…". An enabled
+        // Check connection is the final reconnect prompt and does not qualify.
+        let checking = app.buttons.matching(NSPredicate(
+            format: "label == %@ AND enabled == NO", "Check connection")).firstMatch
+        let contacting = app.staticTexts["Contacting Onesa…"]
+        var verifying = false
+        let callback = waitFor({
             if identity.exists { return true }
-            if !declinedPasswordSave, let notNow = self.passwordSavePrompt() {
-                notNow.tap()
-                declinedPasswordSave = true
-                self.checkpoint("password-save-declined")
-            }
+            declinePasswordSave()
+            if app.state == .runningForeground && checking.exists && contacting.exists { verifying = true }
+            return identity.exists || verifying
+        }, seconds: 45)
+        // Keep the callback deadline. Once the app is verifying the stored
+        // session, give those reads their own window: three 12 s reads and the
+        // 1.5 s and 3 s backoffs take up to 40.5 s.
+        if callback && !identity.exists && verifying { checkpoint("session-verifying") }
+        let returned = callback && waitFor({
+            declinePasswordSave()
             return identity.exists
         }, seconds: 45)
         if !returned { browserFailureState() }
