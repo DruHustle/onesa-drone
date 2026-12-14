@@ -72,6 +72,11 @@ the lower of the application role and that membership role: application access
 sets the maximum permission, and membership can narrow it for each tenant.
 A central application-role downgrade takes effect on the next request.
 
+The managed access token's audience must be exactly the Drone API, or exactly
+the pair of the Drone API and one HTTPS `/userinfo` URL. Auth0 adds that second
+entry whenever `openid` is requested with an API audience. Any other array is
+refused, including one that adds another product's API.
+
 For the managed OIDC profile, the signed access assertion currently carries the
 live Drone product role but not the per-tenant membership list. Drone reads those
 workspace grants from its local `managed_identity_memberships` snapshot. A
@@ -88,7 +93,7 @@ automatic live revocation claim.
 
 No customer tenant is selected from an environment default or inferred from an
 email domain. Global administrators need the central `global_admin` role and MFA
-evidence. Product administrator sessions also require MFA. Administrator writes and
+evidence. Product administrator sessions use the canonical `administrator` entitlement (with the legacy `admin` alias accepted during migration) and require MFA. It maps to Drone’s existing local `admin` ceiling; it does not create an `administrator` tenant membership. Administrator writes and
 global administrator workspace switching require an actual authentication within
 five minutes; selecting **Confirm administrator sign-in** requests a new login
 and MFA and preserves the previously chosen workspace for the same account.

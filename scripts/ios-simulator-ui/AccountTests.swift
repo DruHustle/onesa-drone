@@ -1,6 +1,13 @@
 import Security
 import XCTest
 
+// Flush each public diagnostic at once. If the test runner is killed or crashes,
+// buffered lines would be lost and the last recorded step would be misleading.
+private func publish(_ line: String) {
+    print(line)
+    fflush(stdout)
+}
+
 // The receipt client belongs only to the XCTest bundle. Safari and the
 // installed product still validate the fixture through the simulator keychain.
 private final class FixtureSessionDelegate: NSObject, URLSessionTaskDelegate, @unchecked Sendable {
@@ -21,21 +28,24 @@ private final class FixtureSessionDelegate: NSObject, URLSessionTaskDelegate, @u
         guard space.authenticationMethod == NSURLAuthenticationMethodServerTrust,
               space.host == "127.0.0.1", space.port == 54844,
               let trust = space.serverTrust else {
-            print("ONESA_ACCOUNT_FIXTURE_TLS \(scenario):unexpected-challenge")
+            publish("ONESA_ACCOUNT_FIXTURE_TLS \(scenario):unexpected-challenge")
             completionHandler(.cancelAuthenticationChallenge, nil)
             return
         }
+        // A trust evaluation that never returns leaves "evaluating" without a
+        // verdict; the read's own deadline still ends the wait.
+        publish("ONESA_ACCOUNT_FIXTURE_TLS \(scenario):evaluating")
         guard let ca = SecCertificateCreateWithData(nil, caDER as CFData),
               SecTrustSetPolicies(trust, SecPolicyCreateSSL(true, "127.0.0.1" as CFString)) == errSecSuccess,
               SecTrustSetAnchorCertificates(trust, [ca] as CFArray) == errSecSuccess,
               SecTrustSetAnchorCertificatesOnly(trust, true) == errSecSuccess,
               SecTrustSetNetworkFetchAllowed(trust, false) == errSecSuccess,
               SecTrustEvaluateWithError(trust, nil) else {
-            print("ONESA_ACCOUNT_FIXTURE_TLS \(scenario):rejected")
+            publish("ONESA_ACCOUNT_FIXTURE_TLS \(scenario):rejected")
             completionHandler(.cancelAuthenticationChallenge, nil)
             return
         }
-        print("ONESA_ACCOUNT_FIXTURE_TLS \(scenario):verified")
+        publish("ONESA_ACCOUNT_FIXTURE_TLS \(scenario):verified")
         completionHandler(.useCredential, URLCredential(trust: trust))
     }
 
@@ -51,12 +61,47 @@ private final class FixtureSessionDelegate: NSObject, URLSessionTaskDelegate, @u
     }
 }
 
-private func fixtureErrorCode(_ error: NSError) -> String {
+private let cfNetworkErrorDomain = kCFErrorDomainCFNetwork as String
+
+private func fixtureErrorCode(_ error: Error) -> String {
+    // Swift task cancellation is not a transport failure; name it separately.
+    if error is CancellationError { return "cancellation:0" }
+    let error = error as NSError
     switch error.domain {
     case NSURLErrorDomain where (-3000 ... -1).contains(error.code): return "url:\(error.code)"
     case NSPOSIXErrorDomain where (1 ... 255).contains(error.code): return "posix:\(error.code)"
     case NSOSStatusErrorDomain where (-100_000 ... -1).contains(error.code): return "osstatus:\(error.code)"
+    case cfNetworkErrorDomain where (-100_000 ... 1_000).contains(error.code): return "cfnetwork:\(error.code)"
+    case NSCocoaErrorDomain where (0 ... 99_999).contains(error.code): return "cocoa:\(error.code)"
     default: return "other:0"
+    }
+}
+
+// The read's deadline is independent of URLSession and its delegate queue, so
+// a stalled TLS handshake or trust evaluation cannot hold the test silently.
+private struct FixtureReadDeadline: Error {}
+
+private struct PortalReceipt {
+    let pages: Int
+    let exchanges: Int
+}
+
+private final class FixtureReadResult: @unchecked Sendable {
+    private let lock = NSLock()
+    private var continuation: CheckedContinuation<(Data, URLResponse), Error>?
+
+    init(_ continuation: CheckedContinuation<(Data, URLResponse), Error>) {
+        self.continuation = continuation
+    }
+
+    // Deliver only the first outcome; report whether this call delivered it.
+    func finish(_ result: Result<(Data, URLResponse), Error>) -> Bool {
+        lock.lock()
+        let pending = continuation
+        continuation = nil
+        lock.unlock()
+        pending?.resume(with: result)
+        return pending != nil
     }
 }
 
@@ -66,6 +111,92 @@ final class AccountTests: XCTestCase {
     @MainActor private lazy var authSheet = XCUIApplication(bundleIdentifier: "com.apple.SafariViewService")
     @MainActor private lazy var springboard = XCUIApplication(bundleIdentifier: "com.apple.springboard")
     private var scenario = ""
+    private var started = Date()
+
+    // XCTest reports "Timed out while evaluating UI query" when the simulator is
+    // too busy to answer one accessibility snapshot. On hosted runners that has
+    // happened while a freshly launched app rendered its first screen, and the
+    // same wait then found the screen. Tolerate up to three such stalls per test
+    // without using up the wait they interrupted. Every wait must still observe
+    // its expected state, and every other issue is recorded as before.
+    //
+    // A wait's predicate only reads element state; none contains an assertion.
+    // While a freshly launched React Native screen replaces its views, XCTest
+    // can also record "Failed to get matching snapshot" or a hittability or
+    // hit-point issue from inside such a read, even though the next poll finds
+    // the element. Treat up to six such issues per test, raised while a
+    // predicate is being evaluated, as "not yet" for that poll. The wait must
+    // still observe its state before its deadline, or its own assertion fails.
+    // Issues raised outside a predicate, and runtime warnings, are recorded as before.
+    private let stallLock = NSLock()
+    private var stalls = 0
+    private var pollDepth = 0
+    private var pollIssues = 0
+    private var toleratedQueries: Int {
+        stallLock.lock()
+        defer { stallLock.unlock() }
+        return stalls + pollIssues
+    }
+
+    // Kinds XCTest raises from an element read. Every other kind is recorded.
+    private static let pollTolerable: Set<String> = [
+        "ui-query-timeout", "snapshot-failed", "hit-point-unavailable", "element-not-found", "assertion", "automation"
+    ]
+
+    override func record(_ issue: XCTIssue) {
+        let text = issue.compactDescription + " " + (issue.detailedDescription ?? "")
+        let kind: String
+        if text.contains("Timed out while evaluating UI query") {
+            kind = "ui-query-timeout"
+        } else if text.contains("Failed to get matching snapshot") {
+            kind = "snapshot-failed"
+        } else if text.localizedCaseInsensitiveContains("hittab") || text.localizedCaseInsensitiveContains("hit point") ||
+                    text.localizedCaseInsensitiveContains("activation point") {
+            kind = "hit-point-unavailable"
+        } else if text.contains("No matches found") || text.contains("Unable to find") {
+            kind = "element-not-found"
+        } else {
+            // Fixed names for XCTest's issue types; 102 and 103 are its runtime
+            // and UI automation issues. Never publish the issue's own text.
+            let kinds: [Int: String] = [0: "assertion", 1: "thrown", 2: "exception", 4: "system",
+                                        102: "runtime", 103: "automation"]
+            kind = kinds[issue.type.rawValue] ?? "other"
+        }
+        var stalled = false
+        var polled = false
+        stallLock.lock()
+        if kind == "ui-query-timeout" && stalls < 3 {
+            stalls += 1
+            stalled = true
+        } else if pollDepth > 0 && pollIssues < 6 && Self.pollTolerable.contains(kind) {
+            pollIssues += 1
+            polled = true
+        }
+        stallLock.unlock()
+        let tolerated = stalled || polled
+        publish("ONESA_ACCOUNT_ISSUE \(scenario):\(kind):\(tolerated ? "tolerated" : "recorded")")
+        if tolerated {
+            checkpoint(stalled ? "ui-query-stalled" : "poll-issue-tolerated")
+            return
+        }
+        super.record(issue)
+    }
+
+    // Evaluate one read-only element check. An element-read issue tolerated
+    // above makes this read false; the caller decides what false means.
+    @MainActor private func probe(_ check: () -> Bool) -> Bool {
+        stallLock.lock()
+        pollDepth += 1
+        stallLock.unlock()
+        defer {
+            stallLock.lock()
+            pollDepth -= 1
+            stallLock.unlock()
+        }
+        let issuesBefore = toleratedQueries
+        let result = check()
+        return result && toleratedQueries == issuesBefore
+    }
 
     private enum BrowserOwner: String {
         case product, safari, authentication, springboard, none
@@ -121,7 +252,10 @@ final class AccountTests: XCTestCase {
     }
 
     private func checkpoint(_ phase: String) {
-        print("ONESA_ACCOUNT_CHECKPOINT \(scenario):\(phase)")
+        publish("ONESA_ACCOUNT_CHECKPOINT \(scenario):\(phase)")
+        // Whole seconds since the test method started, to separate slow from stalled steps.
+        let seconds = min(99_999, max(0, Int(Date().timeIntervalSince(started))))
+        publish("ONESA_ACCOUNT_CHECKPOINT_AT \(scenario):\(phase):\(seconds)")
     }
 
     @MainActor private func signInGeometry(_ stage: String) {
@@ -169,6 +303,23 @@ final class AccountTests: XCTestCase {
         observed("invalid-start-visible", app.staticTexts["Invalid sign-in response."].exists)
         observed("invalid-account-visible", app.staticTexts["Invalid account response."].exists)
         observed("reconnect-visible", app.staticTexts["Reconnect to verify your Onesa account, or sign out to use the device planner."].exists)
+        // The app's fixed notices for a session it could not establish or keep,
+        // and for a network, timeout or unexpected failure it must not show raw.
+        // Which screen or overlay holds the app: its account panel, the planner,
+        // a system prompt or alert, or a React Native development error overlay.
+        observed("account-heading-visible", app.staticTexts["Onesa account"].exists)
+        observed("planner-account-entry-visible", app.buttons["Onesa account"].exists)
+        observed("open-planner-visible", app.buttons["Open my field planner"].exists)
+        observed("app-alert-visible", app.alerts.firstMatch.exists)
+        observed("app-sheet-visible", app.sheets.firstMatch.exists)
+        observed("springboard-alert-visible", springboard.alerts.firstMatch.exists)
+        observed("password-save-visible", passwordSavePrompt() != nil)
+        observed("dev-error-overlay-visible", app.staticTexts.matching(NSPredicate(
+            format: "label IN %@", ["Render Error", "Uncaught Error", "Console Error", "Syntax Error"])).firstMatch.exists)
+        observed("session-establish-failed-visible", app.staticTexts["Drone could not establish a session."].exists)
+        observed("session-store-failed-visible", app.staticTexts["This device could not keep your Onesa sign-in. Sign in again."].exists)
+        observed("account-timeout-visible", app.staticTexts["Onesa did not answer in time. Try again."].exists)
+        observed("account-unexpected-visible", app.staticTexts["The Onesa account action did not complete. Try again."].exists)
         observed("network-failure-visible", app.staticTexts.matching(NSPredicate(format: "label CONTAINS[c] %@", "Network request failed")).firstMatch.exists)
         observed("timeout-failure-visible", app.staticTexts.matching(NSPredicate(format: "label ==[c] %@ OR label CONTAINS[c] %@ OR label CONTAINS[c] %@", "Aborted", "timed out", "timeout")).firstMatch.exists)
         observed("tls-failure-visible", app.staticTexts.matching(NSPredicate(format: "label CONTAINS[c] %@ OR label CONTAINS[c] %@ OR label CONTAINS[c] %@", "SSL", "certificate", "secure connection")).firstMatch.exists)
@@ -186,6 +337,17 @@ final class AccountTests: XCTestCase {
         observed("portal-loading-visible", browserOwners.contains { $0.staticTexts["Please wait…"].exists })
         observed("portal-sign-in-visible", browserOwners.contains { $0.descendants(matching: .any)["Sign in to Onesa"].firstMatch.exists })
         observed("portal-unavailable-visible", browserOwners.contains { $0.staticTexts["Shared sign-in is being prepared"].exists })
+        // Fixed error texts from the Portal issuer and its API proxy, matched by
+        // presence only: a protocol rejection, a backend that did not answer in
+        // time, or a redirect the proxy refused to forward.
+        func browserText(_ text: String) -> Bool {
+            browserOwners.contains {
+                $0.staticTexts.matching(NSPredicate(format: "label CONTAINS %@", text)).firstMatch.exists
+            }
+        }
+        observed("portal-protocol-error-visible", browserText("Onesa sign-in could not be completed"))
+        observed("portal-proxy-unavailable-visible", browserText("Service temporarily unavailable"))
+        observed("portal-redirect-rejected-visible", browserText("Sign-in could not be completed"))
         observed("browser-trust-error-visible", browserOwners.contains {
             $0.staticTexts.matching(NSPredicate(format: "label CONTAINS[c] %@ OR label CONTAINS[c] %@",
                                               "connection is not private", "certificate for this server")).firstMatch.exists
@@ -197,12 +359,31 @@ final class AccountTests: XCTestCase {
     }
 
     @MainActor private func waitFor(_ check: () -> Bool, seconds: TimeInterval = 45) -> Bool {
-        let deadline = Date().addingTimeInterval(seconds)
+        var deadline = Date().addingTimeInterval(seconds)
         repeat {
-            if check() { return true }
+            let issuesBefore = toleratedQueries
+            let began = Date()
+            if probe(check) { return true }
+            // A tolerated query stall or element-read issue does not use up this wait.
+            if toleratedQueries != issuesBefore { deadline.addTimeInterval(Date().timeIntervalSince(began)) }
             RunLoop.current.run(until: Date().addingTimeInterval(0.25))
         } while Date() < deadline
         return false
+    }
+
+    // iOS's offer to keep a password just submitted in the sign-in sheet: a
+    // "Not Now" action beside password wording. Returns that decline action.
+    // The product shows neither, so no product control can match.
+    @MainActor private func passwordSavePrompt() -> XCUIElement? {
+        let wording = NSPredicate(format: "label CONTAINS[c] %@", "password")
+        for owner in [app, springboard, authSheet] where owner.state != .notRunning {
+            let notNow = owner.buttons["Not Now"].firstMatch
+            guard notNow.exists,
+                  owner.buttons.matching(wording).firstMatch.exists ||
+                    owner.staticTexts.matching(wording).firstMatch.exists else { continue }
+            return notNow
+        }
+        return nil
     }
 
     @MainActor private func browserConsentAlert() -> XCUIElement? {
@@ -243,7 +424,8 @@ final class AccountTests: XCTestCase {
         return true
     }
 
-    @MainActor private func awaitBrowser(_ ready: @escaping () -> Bool) -> Bool {
+    @MainActor private func awaitBrowser(pageServed: (() async throws -> String?)? = nil,
+                                         _ ready: @escaping () -> Bool) async throws -> Bool {
         navigation(0)
         var consentVisible = false
         let presented = {
@@ -272,6 +454,15 @@ final class AccountTests: XCTestCase {
         guard waitFor({ self.browserConsentAlert() == nil }, seconds: 10) else { return false }
         checkpoint("consent-dismissed")
         navigation(2)
+        if let pageServed {
+            // Leave the system browser alone until the fixture has served
+            // Portal's page (or the app has exchanged a code), then inspect.
+            guard let served = try await pageServed() else {
+                checkpoint("portal-page-not-served")
+                return false
+            }
+            checkpoint(served)
+        }
         return waitFor(ready)
     }
 
@@ -382,38 +573,76 @@ final class AccountTests: XCTestCase {
             ProcessInfo.processInfo.environment["ONESA_FIXTURE_CA_DER"].flatMap { Data(base64Encoded: $0) },
             "Disposable fixture CA is available to XCTest"
         )
-        let configuration = URLSessionConfiguration.ephemeral
-        configuration.timeoutIntervalForRequest = request.timeoutInterval
-        configuration.timeoutIntervalForResource = request.timeoutInterval + 3
-        // Specify disabled proxy settings for the private loopback connection.
-        configuration.connectionProxyDictionary = [
-            "HTTPEnable": 0, "HTTPSEnable": 0, "SOCKSEnable": 0,
-            "ProxyAutoConfigEnable": 0, "ProxyAutoDiscoveryEnable": 0,
-        ]
-        let session = URLSession(
-            configuration: configuration,
-            delegate: FixtureSessionDelegate(caDER: anchor, scenario: scenario), delegateQueue: nil
-        )
-        defer { session.invalidateAndCancel() }
-        do {
-            return try await session.data(for: request)
-        } catch {
+        // Receipt reads are idempotent GETs. Hosted simulators have failed a
+        // loopback read with a transient CFNetwork error and have stalled the
+        // first read of a run with no error at all. Each attempt therefore has
+        // its own deadline, and a GET retries a timeout, deadline, connection or
+        // unclassified failure with a fresh session for up to 60 seconds. Never
+        // repeat the expiry POST, a cancellation or a TLS refusal.
+        let retryable = request.httpMethod == "GET"
+        let budget = Date().addingTimeInterval(60)
+        var attempt = 1
+        while true {
+            let configuration = URLSessionConfiguration.ephemeral
+            configuration.timeoutIntervalForRequest = request.timeoutInterval
+            configuration.timeoutIntervalForResource = request.timeoutInterval + 3
+            // Specify disabled proxy settings for the private loopback connection.
+            configuration.connectionProxyDictionary = [
+                "HTTPEnable": 0, "HTTPSEnable": 0, "SOCKSEnable": 0,
+                "ProxyAutoConfigEnable": 0, "ProxyAutoDiscoveryEnable": 0,
+            ]
+            let session = URLSession(
+                configuration: configuration,
+                delegate: FixtureSessionDelegate(caDER: anchor, scenario: scenario), delegateQueue: nil
+            )
+            defer { session.invalidateAndCancel() }
+            let label = scenario
+            let deadline = request.timeoutInterval + 5
             let category: String
-            switch (error as? URLError)?.code {
-            case .timedOut: category = "timeout"
-            case .cannotConnectToHost, .networkConnectionLost, .notConnectedToInternet: category = "connection"
-            case .secureConnectionFailed, .serverCertificateHasBadDate, .serverCertificateUntrusted,
-                 .serverCertificateHasUnknownRoot, .serverCertificateNotYetValid: category = "tls"
-            case .cancelled, .userCancelledAuthentication: category = "cancelled"
-            default: category = "other"
+            do {
+                return try await withCheckedThrowingContinuation { continuation in
+                    let result = FixtureReadResult(continuation)
+                    let task = session.dataTask(with: request) { data, response, error in
+                        if let error {
+                            _ = result.finish(.failure(error))
+                        } else if let data, let response {
+                            _ = result.finish(.success((data, response)))
+                        } else {
+                            _ = result.finish(.failure(URLError(.badServerResponse)))
+                        }
+                    }
+                    task.resume()
+                    DispatchQueue.global(qos: .userInitiated).asyncAfter(deadline: .now() + deadline) {
+                        guard result.finish(.failure(FixtureReadDeadline())) else { return }
+                        // Printed off the main actor, so it appears even if the test is blocked.
+                        publish("ONESA_ACCOUNT_FIXTURE_TRANSPORT \(label):deadline")
+                        task.cancel()
+                    }
+                }
+            } catch {
+                switch (error as? URLError)?.code {
+                case .timedOut: category = "timeout"
+                case .cannotConnectToHost, .networkConnectionLost, .notConnectedToInternet: category = "connection"
+                case .secureConnectionFailed, .serverCertificateHasBadDate, .serverCertificateUntrusted,
+                     .serverCertificateHasUnknownRoot, .serverCertificateNotYetValid: category = "tls"
+                case .cancelled, .userCancelledAuthentication: category = "cancelled"
+                default:
+                    category = error is FixtureReadDeadline ? "deadline" :
+                        error is CancellationError ? "cancelled" : "other"
+                }
+                if category != "deadline" {
+                    publish("ONESA_ACCOUNT_FIXTURE_TRANSPORT \(scenario):\(category)")
+                    publish("ONESA_ACCOUNT_FIXTURE_ERROR \(scenario):primary:\(fixtureErrorCode(error))")
+                    if let cause = (error as NSError).userInfo[NSUnderlyingErrorKey] as? NSError {
+                        publish("ONESA_ACCOUNT_FIXTURE_ERROR \(scenario):underlying:\(fixtureErrorCode(cause))")
+                    }
+                }
+                guard retryable, Date() < budget,
+                      ["timeout", "deadline", "connection", "other"].contains(category) else { throw error }
             }
-            print("ONESA_ACCOUNT_FIXTURE_TRANSPORT \(scenario):\(category)")
-            let failure = error as NSError
-            print("ONESA_ACCOUNT_FIXTURE_ERROR \(scenario):primary:\(fixtureErrorCode(failure))")
-            if let cause = failure.userInfo[NSUnderlyingErrorKey] as? NSError {
-                print("ONESA_ACCOUNT_FIXTURE_ERROR \(scenario):underlying:\(fixtureErrorCode(cause))")
-            }
-            throw error
+            checkpoint("fixture-read-retried")
+            try await Task.sleep(nanoseconds: UInt64(min(attempt, 4)) * 500_000_000)
+            attempt += 1
         }
     }
 
@@ -440,6 +669,37 @@ final class AccountTests: XCTestCase {
         return observed
     }
 
+    @MainActor private func receivedPortalPages() async throws -> PortalReceipt {
+        var request = URLRequest(url: try XCTUnwrap(URL(string: "https://127.0.0.1:54844/__onesa_fixture/page-receipt")))
+        request.timeoutInterval = 5
+        request.cachePolicy = .reloadIgnoringLocalCacheData
+        request.setValue(try XCTUnwrap(ProcessInfo.processInfo.environment["ONESA_FIXTURE_CONTROL"]),
+                         forHTTPHeaderField: "x-onesa-fixture-control")
+        let (data, response) = try await fixtureData(for: request)
+        let status = try XCTUnwrap(response as? HTTPURLResponse).statusCode
+        _ = try XCTUnwrap(status == 200 ? true : nil, "Portal page receipt is available")
+        let counts = try JSONDecoder().decode([String: Int].self, from: data)
+        _ = try XCTUnwrap(Set(counts.keys) == ["interactions", "exchanges"] ? true : nil, "Fixture page receipt shape")
+        return PortalReceipt(pages: try XCTUnwrap(counts["interactions"], "Fixture returned its served sign-in form count"),
+                             exchanges: try XCTUnwrap(counts["exchanges"], "Fixture returned its native exchange count"))
+    }
+
+    // Wait on the fixture's receipt until a Portal sign-in page has been served
+    // or, when allowed, the app has exchanged a code. This polls the host over
+    // HTTP only: on slow hosted runners, querying the loading system browser's
+    // accessibility tree has stalled it, and a full WebKit snapshot has timed out.
+    @MainActor private func awaitPortalReceipt(after previous: PortalReceipt, seconds: TimeInterval,
+                                               exchangeCounts: Bool = false) async throws -> String? {
+        let deadline = Date().addingTimeInterval(seconds)
+        while true {
+            let observed = try await receivedPortalPages()
+            if exchangeCounts && observed.exchanges > previous.exchanges { return "portal-session-reused" }
+            if observed.pages > previous.pages { return "portal-page-served" }
+            if Date() >= deadline { return nil }
+            try await Task.sleep(nanoseconds: 750_000_000)
+        }
+    }
+
     @MainActor private func receivedCredentialPosts(_ role: String) async throws -> Int {
         var request = URLRequest(url: try XCTUnwrap(URL(string: "https://127.0.0.1:54844/__onesa_fixture/credential-receipt")))
         request.timeoutInterval = 5
@@ -457,7 +717,7 @@ final class AccountTests: XCTestCase {
 
     @MainActor private func login(_ role: String, in web: XCUIElement, factor: String, remember: Bool = false) async throws {
         let email = field("Email address", in: web)
-        XCTAssertTrue(email.waitForExistence(timeout: 20), "Portal email field")
+        XCTAssertTrue(waitFor({ email.exists }, seconds: 20), "Portal email field")
         let address = role + "@example.test"
         try enter(address, into: "Email address", in: web)
         let password = field("Password", in: web)
@@ -578,7 +838,7 @@ final class AccountTests: XCTestCase {
         let signInButton = app.buttons["Sign in with Onesa"]
         app.launch()
         if warm {
-            XCTAssertTrue(app.staticTexts["Your Onesa session or workspace access has changed. Sign in again."].waitForExistence(timeout: 45), "Expired product session requires real sign-in")
+            XCTAssertTrue(waitFor({ app.staticTexts["Your Onesa session or workspace access has changed. Sign in again."].exists }, seconds: 45), "Expired product session requires real sign-in")
         } else {
             let account = app.buttons["Onesa account"]
             // A cold launch can already show the signed-out account screen.
@@ -589,13 +849,14 @@ final class AccountTests: XCTestCase {
             XCTAssertTrue(waitFor({ onAccount() || (account.exists && account.isHittable) }, seconds: 100),
                           "Signed-out Drone account or planner")
             for attempt in 0..<2 {
-                if onAccount() { break }
+                // The screen may still be rendering: re-read through the waits.
+                if waitFor({ onAccount() }, seconds: 2) { break }
                 XCTAssertTrue(waitFor({ account.exists && account.isHittable }, seconds: 10), "Account entry is hittable")
                 account.tap()
                 if waitFor({ accountHeading.exists && signInButton.exists }, seconds: 10) { break }
                 // Only retry idempotent navigation if the original planner is
                 // still visibly active. Never repeat a sign-in request.
-                if attempt == 1 || signInButton.exists || !account.exists || !account.isHittable { break }
+                if attempt == 1 || !probe({ !signInButton.exists && account.exists && account.isHittable }) { break }
             }
         }
         XCTAssertTrue(waitFor({
@@ -606,6 +867,8 @@ final class AccountTests: XCTestCase {
         checkpoint("start-receipt-requested")
         let before = try await receivedStartAttempts()
         _ = try XCTUnwrap(before == previous ? true : nil, "No unexpected native sign-in attempt")
+        // A cold sign-in loads Portal's form. Count it before the browser opens.
+        let pagesBefore = try await receivedPortalPages()
         // This button is already hittable and uniquely identified by its label.
         // Use the element tap instead of acquiring a separate normalized-coordinate
         // hit point, where the hosted driver stopped during the cold admin flow.
@@ -615,10 +878,10 @@ final class AccountTests: XCTestCase {
         var observed = try await awaitStart(after: previous, seconds: 8)
         // XCTest can lose a tap while React Native settles the screen. Retry
         // only an unobserved touch with the same foreground and enabled button.
-        if observed == previous && app.state == .runningForeground &&
+        if observed == previous && probe({ app.state == .runningForeground &&
             safari.state != .runningForeground && authSheet.state != .runningForeground &&
             !app.alerts.firstMatch.exists && browserConsentAlert() == nil &&
-            accountHeading.exists && signInButton.exists && signInButton.isEnabled && signInButton.isHittable {
+            accountHeading.exists && signInButton.exists && signInButton.isEnabled && signInButton.isHittable }) {
             let stillUnsent = try await receivedStartAttempts()
             if stillUnsent == previous {
                 checkpoint("retry-unobserved-start-touch")
@@ -632,15 +895,24 @@ final class AccountTests: XCTestCase {
         if warm {
             let reuse = "Continue as " + address
             let returned = app.buttons["Open my field planner"]
-            let reused = awaitBrowser {
+            // Portal may return straight to the app with a code. Then only the
+            // product needs inspecting; never query the closing sheet's WebKit tree.
+            var silentlyReused = false
+            let reused = try await awaitBrowser(pageServed: {
+                let gate = try await self.awaitPortalReceipt(after: pagesBefore, seconds: 120, exchangeCounts: true)
+                silentlyReused = gate == "portal-session-reused"
+                return gate
+            }) {
                 if returned.exists { return true }
-                if let web = self.inSheet(reuse, browserOnly: true) { web.buttons[reuse].tap() }
+                if !silentlyReused, let web = self.inSheet(reuse, browserOnly: true) { web.buttons[reuse].tap() }
                 return returned.exists
             }
             if !reused { browserFailureState() }
             XCTAssertTrue(reused, "Reused active Portal session without entering credentials")
         } else {
-            let browserReady = awaitBrowser { self.inSheet("Email address", browserOnly: true, readyForInput: true) != nil }
+            let browserReady = try await awaitBrowser(pageServed: {
+                try await self.awaitPortalReceipt(after: pagesBefore, seconds: 120)
+            }) { self.inSheet("Email address", browserOnly: true, readyForInput: true) != nil }
             if !browserReady { browserFailureState() }
             XCTAssertTrue(browserReady, "Portal login in system browser")
             let web = try XCTUnwrap(inSheet("Email address", browserOnly: true, readyForInput: true))
@@ -648,11 +920,23 @@ final class AccountTests: XCTestCase {
             try await login(role, in: web, factor: factor, remember: true)
         }
         let identity = app.staticTexts.matching(NSPredicate(format: "label CONTAINS %@", address)).firstMatch
-        let returned = identity.waitForExistence(timeout: 45)
+        // After a password is submitted in the sign-in sheet, iOS may offer to
+        // save it. That prompt is modal and hides the app's account screen from
+        // XCTest. Decline it once; the wait must still find the returned account.
+        var declinedPasswordSave = false
+        let returned = waitFor({
+            if identity.exists { return true }
+            if !declinedPasswordSave, let notNow = self.passwordSavePrompt() {
+                notNow.tap()
+                declinedPasswordSave = true
+                self.checkpoint("password-save-declined")
+            }
+            return identity.exists
+        }, seconds: 45)
         if !returned { browserFailureState() }
         _ = try XCTUnwrap(returned ? identity : nil, "OS callback returned the requested account")
         checkpoint("identity-returned")
-        let assigned = role == "admin" ? "Portal administrator" : "Fixture workspace · operator"
+        let assigned = role == "admin" ? "Onesa administrator" : "Fixture workspace · operator"
         XCTAssertTrue(app.staticTexts[assigned].exists, "Expected account authority")
         // Establish the private planner and its identity before destroying the process.
         // The profile header can render while the native callback sheet is still dismissing.
@@ -697,10 +981,10 @@ final class AccountTests: XCTestCase {
         XCTAssertEqual(startsAfterRestore, previous + 1, "Keychain restore did not start another sign-in")
         checkpoint("keychain-restored")
         restoredAccount.tap()
-        XCTAssertTrue(app.staticTexts[assigned].waitForExistence(timeout: 15), "Revalidated account authority")
+        XCTAssertTrue(waitFor({ app.staticTexts[assigned].exists }, seconds: 15), "Revalidated account authority")
         if warm {
             app.buttons["Sign out of Onesa"].tap()
-            XCTAssertTrue(app.staticTexts["Signed out of Onesa."].waitForExistence(timeout: 30), "Confirmed central sign-out")
+            XCTAssertTrue(waitFor({ app.staticTexts["Signed out of Onesa."].exists }, seconds: 30), "Confirmed central sign-out")
             checkpoint("central-logout")
         } else {
             try await expireProductSession(role)
@@ -725,6 +1009,7 @@ final class AccountTests: XCTestCase {
 
     @MainActor func testPortalSignInAndSystemCallback() async throws {
         continueAfterFailure = false
+        started = Date()
         let env = ProcessInfo.processInfo.environment
         for role in ["member", "admin"] {
             try await signIn(role, warm: false, factor: try XCTUnwrap(env["ONESA_FIXTURE_FACTOR"]))

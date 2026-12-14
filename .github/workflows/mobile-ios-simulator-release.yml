@@ -66,7 +66,7 @@ jobs:
             '-only-testing:OnesaDroneSimulatorUI/PlannerTests/testOfflineDraftSurvivesRelaunchAndHardwareStaysLocked' \
             ARCHS=arm64 ONLY_ACTIVE_ARCH=YES
           xcrun xcresulttool get test-results summary --path "$result" | python3 -c 'import json,sys; r=json.load(sys.stdin); assert r["passedTests"]==1 and r["failedTests"]==0 and r.get("skippedTests",0)==0'
-          installed=$(xcrun simctl get_app_container "$device" eu.onesa.drone app)
+          installed=$(xcrun simctl get_app_container "$device" onesa.drone app)
           test -s "$installed/main.jsbundle"
           if curl --noproxy '*' -fsS --max-time 2 http://127.0.0.1:8081/status >/dev/null; then exit 1; fi
           out="$RUNNER_TEMP/ios-planner-artifact"

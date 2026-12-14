@@ -105,7 +105,8 @@ test("simulator command feedback survives lost acknowledgements without automati
   await expect(status).toContainText("Pending");
   await expect(inspect).toBeDisabled();
   release();
-  await expect(status).toContainText("Acknowledged by simulator");
+  await expect(status).toContainText("Done: Inspection record · Test quad");
+  await expect(status).toHaveClass(/notice-success/);
   await inspect.click();
   await expect(status).toContainText("Failed");
   await expect(status).toContainText("Aircraft changed; reload before retrying");

@@ -3,7 +3,7 @@ import { createRequire } from "node:module";
 const portalProxy = createRequire(import.meta.url)(resolve("portal-proxy.cjs"));
 import { Readable } from "node:stream";
 import http from "node:http";
-import { spawnSync } from "node:child_process";
+import { spawn, spawnSync } from "node:child_process";
 import {
   readFileSync,
   createReadStream,
@@ -25,6 +25,31 @@ let expiredAccountResponses = 0;
 let currentExpiryRejected = false;
 let verifiedWarmSubjects = 0;
 let warmSubjectVerificationFailed = false;
+let warmVerificationsPending = 0;
+// Verify the warm subject without blocking this process: a synchronous child
+// stalls every fixture port, including the test's receipt reads, for as long
+// as Python and its two database connections take on a loaded runner.
+function verifyWarmSubject(role) {
+  return new Promise((done) => {
+    let child;
+    try {
+      child = spawn(process.env.FIXTURE_PYTHON, [process.env.FIXTURE_EXPIRY_SCRIPT, role, "verify"],
+        { env: process.env, stdio: "ignore" });
+    } catch {
+      done(false);
+      return;
+    }
+    const timer = setTimeout(() => child.kill("SIGKILL"), 10000);
+    child.once("error", () => {
+      clearTimeout(timer);
+      done(false);
+    });
+    child.once("close", (code, signal) => {
+      clearTimeout(timer);
+      done(code === 0 && !signal);
+    });
+  });
+}
 // Separate transport observations from the successful authorization audit.
 // No URL, request body, header, identity or upstream error is retained.
 const nativeStartDiagnostics = {
@@ -43,9 +68,13 @@ function recordNativeStart(key) {
 }
 saveNativeStartDiagnostics();
 const portalBrowserPath = process.env.ONESA_IOS_PORTAL_BROWSER_DIAGNOSTICS_PATH;
+// Authorize outcomes are status classes and whole seconds only, so a missing
+// redirect separates a slow, failed or unanswered issuer without its URL.
 const portalBrowserDiagnostics = {
-  version: 1, tlsErrors: 0, closedResponses: 0,
+  version: 2, tlsErrors: 0, closedResponses: 0,
   authorizeRequests: 0, authorizeRedirects: 0,
+  authorize2xx: 0, authorize4xx: 0, authorize5xx: 0, authorizeOther: 0,
+  authorizeMaxSeconds: 0,
   signInPageRequests: 0, signInPage200: 0,
   accountScriptRequests: 0, accountScript200: 0,
   accountConfigRequests: 0, accountConfig200: 0,
@@ -68,13 +97,27 @@ function observePortalBrowserRequest(url, method, response) {
     /^\/api\/v1\/account\/interaction\/[A-Za-z0-9_-]+$/.test(path) ? "interaction" : null;
   if (!phase) return;
   recordPortalBrowser(phase + "Requests");
+  const started = performance.now();
+  const recordAuthorizeSeconds = () => {
+    const seconds = Math.min(999, Math.ceil((performance.now() - started) / 1000));
+    if (seconds <= portalBrowserDiagnostics.authorizeMaxSeconds) return;
+    portalBrowserDiagnostics.authorizeMaxSeconds = seconds;
+    savePortalBrowserDiagnostics();
+  };
   response.once("finish", () => {
     const status = response.statusCode;
-    if (phase === "authorize" && status >= 300 && status < 400) recordPortalBrowser("authorizeRedirects");
-    if (phase !== "authorize" && status === 200) recordPortalBrowser(phase + "200");
+    if (phase === "authorize") {
+      recordPortalBrowser(status >= 300 && status < 400 ? "authorizeRedirects" :
+        status >= 200 && status < 300 ? "authorize2xx" :
+        status >= 400 && status < 500 ? "authorize4xx" :
+        status >= 500 && status < 600 ? "authorize5xx" : "authorizeOther");
+      recordAuthorizeSeconds();
+    } else if (status === 200) recordPortalBrowser(phase + "200");
   });
   response.once("close", () => {
-    if (!response.writableFinished) recordPortalBrowser("closedResponses");
+    if (response.writableFinished) return;
+    recordPortalBrowser("closedResponses");
+    if (phase === "authorize") recordAuthorizeSeconds();
   });
 }
 savePortalBrowserDiagnostics();
@@ -141,6 +184,23 @@ for (const [host, port, target] of listeners) {
         }
         res.writeHead(200, { "content-type": "application/json", "cache-control": "no-store" });
         res.end(JSON.stringify({ attempts: nativeStartDiagnostics.attempts }));
+        return;
+      }
+      if (port === 54844 && url.pathname === "/__onesa_fixture/page-receipt") {
+        // The private iOS test waits on this count over HTTP, so it leaves
+        // WebKit's accessibility tree alone while the system browser loads.
+        const key = process.env.ONESA_NATIVE_CONTROL_KEY;
+        if (!portalBrowserPath || !key || req.method !== "GET" ||
+            req.headers["x-onesa-fixture-control"] !== key || url.search ||
+            Number(req.headers["content-length"] || 0) !== 0 || req.headers["transfer-encoding"]) {
+          res.writeHead(404).end();
+          return;
+        }
+        res.writeHead(200, { "content-type": "application/json", "cache-control": "no-store" });
+        // Exchanges show that the browser returned to the app with a code, as a
+        // warm sign-in does when Portal reuses its session without a page.
+        const exchanges = Math.min(999, nativeFlows.reduce((sum, flow) => sum + flow.exchangeAttempts, 0));
+        res.end(JSON.stringify({ interactions: portalBrowserDiagnostics.interaction200, exchanges }));
         return;
       }
       if (port === 54844 && url.pathname === "/__onesa_fixture/credential-receipt") {
@@ -350,31 +410,6 @@ for (const [host, port, target] of listeners) {
           }
           if (
             port === 54844 &&
-            req.method === "POST" &&
-            url.pathname === "/api/v1/auth/mobile/exchange" &&
-            remote.statusCode === 200 &&
-            fixtureExpirations > verifiedWarmSubjects
-          ) {
-            const verified = spawnSync(
-              process.env.FIXTURE_PYTHON,
-              [
-                process.env.FIXTURE_EXPIRY_SCRIPT,
-                ["member", "admin"][fixtureExpirations - 1],
-                "verify",
-              ],
-              {
-                env: process.env,
-                encoding: "utf8",
-                timeout: 10000,
-                maxBuffer: 4096,
-              },
-            );
-            if (currentExpiryRejected && verified.status === 0) verifiedWarmSubjects++;
-            else warmSubjectVerificationFailed = true;
-            saveNativeAudit();
-          }
-          if (
-            port === 54844 &&
             req.method === "GET" &&
             url.pathname === "/api/v1/auth/mobile/account" &&
             remote.statusCode === 401 &&
@@ -384,9 +419,33 @@ for (const [host, port, target] of listeners) {
             currentExpiryRejected = true;
             saveNativeAudit();
           }
-          res.writeHead(remote.statusCode, remote.headers);
-          remote.pipe(res);
           res.on("close", () => remote.destroy());
+          const forward = () => {
+            if (res.destroyed) return;
+            res.writeHead(remote.statusCode, remote.headers);
+            remote.pipe(res);
+          };
+          if (
+            port === 54844 &&
+            req.method === "POST" &&
+            url.pathname === "/api/v1/auth/mobile/exchange" &&
+            remote.statusCode === 200 &&
+            fixtureExpirations > verifiedWarmSubjects + warmVerificationsPending
+          ) {
+            // Hold only this response until the new session's subject is
+            // checked, so the app makes no further request meanwhile.
+            const expiredBefore = currentExpiryRejected;
+            warmVerificationsPending++;
+            verifyWarmSubject(["member", "admin"][fixtureExpirations - 1]).then((verified) => {
+              warmVerificationsPending--;
+              if (expiredBefore && verified) verifiedWarmSubjects++;
+              else warmSubjectVerificationFailed = true;
+              saveNativeAudit();
+              forward();
+            });
+            return;
+          }
+          forward();
         },
       );
       proxy.on("error", () => {

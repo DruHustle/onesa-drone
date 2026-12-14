@@ -30,7 +30,117 @@ ONESA_ACCOUNT_CHECKPOINT admin:warm:https://private.invalid
             "checkpoints": ["member:cold:start", "member:cold:account-screen-ready", "member:cold:consent-tapped", "member:cold:consent-retried", "member:cold:consent-dismissed", "member:cold:credentials-filled", "member:cold:private-planner-open"],
             "categories": ["test-started", "assertion-failed"],
             "account_test_source_lines": [53],
+            "xctest_timeline": [{"event": "account-source-issue", "after": "member:cold:private-planner-open", "at": None}],
         })
+
+    def test_checkpoint_times_and_unasserted_failures_are_bounded(self):
+        result = summarize("""
+Test Case '-[AccountTests testPortalSignInAndSystemCallback]' started.
+ONESA_ACCOUNT_CHECKPOINT member:cold:start
+ONESA_ACCOUNT_CHECKPOINT_AT member:cold:start:3
+ONESA_ACCOUNT_CHECKPOINT_AT member:cold:start:9
+ONESA_ACCOUNT_CHECKPOINT_AT member:cold:start-receipt-requested:41
+ONESA_ACCOUNT_CHECKPOINT_AT member:cold:fixture-read-retried:52
+ONESA_ACCOUNT_CHECKPOINT member:warm:portal-session-reused
+ONESA_ACCOUNT_CHECKPOINT_AT member:warm:portal-session-reused:140
+ONESA_ACCOUNT_CHECKPOINT admin:cold:ui-query-stalled
+ONESA_ACCOUNT_CHECKPOINT_AT admin:cold:ui-query-stalled:340
+ONESA_ACCOUNT_CHECKPOINT_AT member:cold:submitted:100000
+ONESA_ACCOUNT_CHECKPOINT_AT member:cold:submitted:-1
+ONESA_ACCOUNT_CHECKPOINT_AT member:cold:submitted:07
+ONESA_ACCOUNT_CHECKPOINT_AT member:cold:https://private.invalid:5
+ONESA_ACCOUNT_CHECKPOINT_AT member:cold:submitted:5 private
+ONESA_ACCOUNT_FIXTURE_TLS member:cold:evaluating
+ONESA_ACCOUNT_FIXTURE_TRANSPORT member:cold:deadline
+ONESA_ACCOUNT_FIXTURE_TRANSPORT member:cold:stalled
+AccountTests.testPortalSignInAndSystemCallback() : Test exceeded execution time allowance of 10 minutes - private
+Restarting after unexpected exit, crash, or test timeout in AccountTests.testPortalSignInAndSystemCallback()
+Failed to get matching snapshot: Timed out while evaluating UI query for private@example.test
+The test runner hung before establishing connection.
+Unable to monitor event loop for private
+Failed to terminate eu.onesa.drone app
+Test Case '-[OnesaDroneSimulatorUI.AccountTests testPortalSignInAndSystemCallback]' failed (612.345 seconds).
+""")
+        self.assertEqual(result["checkpoint_seconds"], {
+            "member:cold:start": 3, "member:cold:start-receipt-requested": 41,
+            "member:cold:fixture-read-retried": 52, "member:warm:portal-session-reused": 140,
+            "admin:cold:ui-query-stalled": 340,
+        })
+        self.assertEqual(result["checkpoints"], ["member:cold:start", "member:warm:portal-session-reused",
+                                                 "admin:cold:ui-query-stalled"])
+        self.assertEqual(result["test_seconds"], 612)
+        self.assertEqual(result["categories"], [
+            "test-started", "test-failed", "execution-time-exceeded", "runner-restarted", "ui-query-timeout",
+            "test-runner-interrupted", "accessibility-unavailable", "app-not-running",
+        ])
+        self.assertEqual(result["fixture_transport_failures"], ["member:cold:deadline"])
+        self.assertEqual(result["fixture_trust_observations"], ["member:cold:evaluating"])
+        self.assertNotIn("private", json.dumps(result))
+        self.assertNotIn("@", json.dumps(result))
+
+    def test_xctest_timeline_keeps_only_fixed_events_in_order(self):
+        result = summarize("""
+Test Case '-[OnesaDroneSimulatorUI.AccountTests testPortalSignInAndSystemCallback]' started.
+    t =   306.10s Open eu.onesa.drone
+ONESA_ACCOUNT_CHECKPOINT admin:cold:start
+    t =   320.50s     Checking existence of `"private@example.test" StaticText`
+/Users/runner/private/AccountTests.swift:752: error: -[OnesaDroneSimulatorUI.AccountTests testPortalSignInAndSystemCallback] : Failed to get matching snapshot: Timed out while evaluating UI query for private@example.test
+ONESA_ACCOUNT_ISSUE admin:cold:ui-query-timeout:tolerated
+ONESA_ACCOUNT_ISSUE admin:cold:ui-query-timeout:tolerated
+ONESA_ACCOUNT_ISSUE admin:cold:https://private.invalid:tolerated
+ONESA_ACCOUNT_ISSUE admin:cold:other:recorded private
+ONESA_ACCOUNT_CHECKPOINT admin:cold:account-screen-ready
+ONESA_ACCOUNT_CHECKPOINT admin:cold:https://private.invalid
+<unknown>:0: error: -[OnesaDroneSimulatorUI.AccountTests testPortalSignInAndSystemCallback] : private text
+/Users/runner/private/XCUIElement.swift:12: error: private
+OnesaDroneSimulatorUI-Runner (4242) encountered an error (private@example.test)
+Restarting after unexpected exit, crash, or test timeout in AccountTests.testPortalSignInAndSystemCallback(); private
+    t =   392.10s Tear Down
+    t = 100000.00s Tear Down
+Test Case '-[OnesaDroneSimulatorUI.AccountTests testPortalSignInAndSystemCallback]' failed (392.345 seconds).
+""")
+        self.assertEqual(result["xctest_timeline"], [
+            {"event": "account-source-issue+snapshot-failed+ui-query-timeout", "after": "admin:cold:start", "at": 320},
+            {"event": "issue-ui-query-timeout:tolerated", "after": "admin:cold:start", "at": 320},
+            {"event": "unknown-location-issue", "after": "admin:cold:account-screen-ready", "at": 320},
+            {"event": "other-source-issue", "after": "admin:cold:account-screen-ready", "at": 320},
+            {"event": "runner-error", "after": "admin:cold:account-screen-ready", "at": 320},
+            {"event": "runner-restarted", "after": "admin:cold:account-screen-ready", "at": 320},
+            {"event": "tear-down", "after": "admin:cold:account-screen-ready", "at": 392},
+            {"event": "test-failed", "after": "admin:cold:account-screen-ready", "at": 392},
+        ])
+        self.assertNotIn("private", json.dumps(result))
+        self.assertNotIn("@", json.dumps(result))
+        many = "\n".join(f"    t = {n}.0s Tear Down\nTest Case 'AccountTests testPortalSignInAndSystemCallback' failed"
+                          for n in range(40))
+        self.assertEqual(len(summarize(many)["xctest_timeline"]), 16)
+
+    def test_tolerated_element_read_issues_keep_their_fixed_kind_and_checkpoint(self):
+        result = summarize("""
+Test Case '-[OnesaDroneSimulatorUI.AccountTests testPortalSignInAndSystemCallback]' started.
+ONESA_ACCOUNT_CHECKPOINT admin:cold:start
+    t =   315.20s Checking existence of `"private@example.test" Button`
+ONESA_ACCOUNT_ISSUE admin:cold:snapshot-failed:tolerated
+ONESA_ACCOUNT_CHECKPOINT admin:cold:poll-issue-tolerated
+ONESA_ACCOUNT_CHECKPOINT_AT admin:cold:poll-issue-tolerated:315
+    t =   316.40s Checking hittability of private
+ONESA_ACCOUNT_ISSUE admin:cold:hit-point-unavailable:tolerated
+ONESA_ACCOUNT_ISSUE admin:cold:element-not-found:recorded
+ONESA_ACCOUNT_ISSUE admin:cold:hit-point-unavailable:private
+ONESA_ACCOUNT_CHECKPOINT admin:cold:account-screen-ready
+ONESA_ACCOUNT_CHECKPOINT admin:cold:password-save-declined
+Test Case '-[OnesaDroneSimulatorUI.AccountTests testPortalSignInAndSystemCallback]' passed (600.000 seconds).
+""")
+        self.assertEqual(result["checkpoints"], ["admin:cold:start", "admin:cold:poll-issue-tolerated",
+                                                 "admin:cold:account-screen-ready", "admin:cold:password-save-declined"])
+        self.assertEqual(result["checkpoint_seconds"], {"admin:cold:poll-issue-tolerated": 315})
+        self.assertEqual(result["xctest_timeline"], [
+            {"event": "issue-snapshot-failed:tolerated", "after": "admin:cold:start", "at": 315},
+            {"event": "issue-hit-point-unavailable:tolerated", "after": "admin:cold:poll-issue-tolerated", "at": 316},
+            {"event": "issue-element-not-found:recorded", "after": "admin:cold:poll-issue-tolerated", "at": 316},
+        ])
+        self.assertNotIn("private", json.dumps(result))
+        self.assertNotIn("@", json.dumps(result))
 
     def test_build_failure_is_distinct_from_account_assertion(self):
         result = summarize("/private/source.swift:10:3: error: secret\n** TEST BUILD FAILED **")
@@ -81,18 +191,30 @@ ONESA_ACCOUNT_FIXTURE_ERROR admin:warm:primary:url:-3001
 ONESA_ACCOUNT_FIXTURE_ERROR admin:warm:primary:posix:256
 ONESA_ACCOUNT_FIXTURE_ERROR admin:warm:primary:other:-1
 ONESA_ACCOUNT_FIXTURE_ERROR admin:warm:primary:url:-12 private-details
+ONESA_ACCOUNT_FIXTURE_ERROR admin:cold:primary:cancellation:0
+ONESA_ACCOUNT_FIXTURE_ERROR admin:cold:primary:cancellation:1
+ONESA_ACCOUNT_FIXTURE_ERROR admin:cold:underlying:cfnetwork:-1005
+ONESA_ACCOUNT_FIXTURE_ERROR admin:cold:underlying:cfnetwork:1001
+ONESA_ACCOUNT_FIXTURE_ERROR admin:cold:primary:cocoa:4864
+ONESA_ACCOUNT_FIXTURE_ERROR admin:cold:primary:cocoa:-1
 """)
         self.assertEqual(result["fixture_trust_observations"], ["member:cold:verified", "admin:warm:rejected"])
         self.assertEqual(result["fixture_error_codes"], [
             "member:cold:primary:url:-1022", "member:cold:underlying:osstatus:-9807",
             "admin:warm:primary:posix:61", "admin:warm:primary:other:0",
+            "admin:cold:primary:cancellation:0", "admin:cold:underlying:cfnetwork:-1005",
+            "admin:cold:primary:cocoa:4864",
         ])
         self.assertNotIn("private", json.dumps(result))
 
     def test_browser_state_uses_only_whole_allowlisted_flags(self):
         result = summarize("""
 ONESA_ACCOUNT_CHECKPOINT member:cold:sign-in-tapped
+ONESA_ACCOUNT_CHECKPOINT member:cold:portal-page-not-served
+ONESA_ACCOUNT_CHECKPOINT member:cold:portal-page-served-private
 ONESA_ACCOUNT_CHECKPOINT member:cold:browser-wait-failed
+ONESA_ACCOUNT_CHECKPOINT admin:cold:portal-page-served
+ONESA_ACCOUNT_CHECKPOINT admin:cold:fixture-read-retried
 ONESA_ACCOUNT_CHECKPOINT member:cold:interaction-not-observed
 ONESA_ACCOUNT_CHECKPOINT member:cold:unexpected-credential-route
 ONESA_ACCOUNT_CHECKPOINT admin:cold:retry-visible-form-touch
@@ -106,7 +228,8 @@ ONESA_ACCOUNT_STATE member:cold:https://issuer.invalid/private
 ONESA_ACCOUNT_STATE person@example.test:cold:app-foreground
 """)
         self.assertEqual(result["checkpoints"], [
-            "member:cold:sign-in-tapped", "member:cold:browser-wait-failed", "member:cold:interaction-not-observed",
+            "member:cold:sign-in-tapped", "member:cold:portal-page-not-served", "member:cold:browser-wait-failed",
+            "admin:cold:portal-page-served", "admin:cold:fixture-read-retried", "member:cold:interaction-not-observed",
             "member:cold:unexpected-credential-route", "admin:cold:retry-visible-form-touch",
         ])
         self.assertEqual(result["observed_states"], [
@@ -157,8 +280,10 @@ ONESA_ACCOUNT_STATE person@example.test:cold:app-foreground
                     self.assertEqual(read_service_start_failure(path), category)
 
     def test_portal_browser_diagnostics_publish_no_url_or_identity(self):
-        valid = {"version": 1, "tlsErrors": 1, "closedResponses": 0,
-                 "authorizeRequests": 1, "authorizeRedirects": 1,
+        valid = {"version": 2, "tlsErrors": 1, "closedResponses": 0,
+                 "authorizeRequests": 2, "authorizeRedirects": 1,
+                 "authorize2xx": 0, "authorize4xx": 0, "authorize5xx": 1, "authorizeOther": 0,
+                 "authorizeMaxSeconds": 21,
                  "signInPageRequests": 1, "signInPage200": 1,
                  "accountScriptRequests": 1, "accountScript200": 1,
                  "accountConfigRequests": 0, "accountConfig200": 0,
@@ -168,15 +293,24 @@ ONESA_ACCOUNT_STATE person@example.test:cold:app-foreground
             self.assertEqual(read_portal_browser_diagnostics(path), {"status": "not-recorded"})
             path.write_text(json.dumps(valid))
             self.assertEqual(read_portal_browser_diagnostics(path), {"status": "recorded", **valid})
+            legacy = {key: value for key, value in valid.items() if not key.startswith("authorize")
+                      or key in {"authorizeRequests", "authorizeRedirects"}} | {"version": 1}
             for value in (valid | {"url": "https://localhost/?code=private"},
-                          valid | {"authorizeRequests": True}, valid | {"interaction200": 1000}):
+                          valid | {"authorizeRequests": True}, valid | {"interaction200": 1000},
+                          valid | {"authorizeMaxSeconds": -1}, valid | {"version": 1}, legacy,
+                          {key: value for key, value in valid.items() if key != "authorize5xx"}):
                 path.write_text(json.dumps(value))
                 self.assertEqual(read_portal_browser_diagnostics(path), {"status": "invalid-diagnostics"})
 
     def test_existing_account_failure_flags_survive_sanitization(self):
         flags = ["interrupted-visible", "callback-unconfirmed-visible", "invalid-account-visible", "reconnect-visible",
                  "issuer-form-context-visible", "browser-text-field-visible", "portal-loading-visible", "portal-sign-in-visible",
-                 "portal-unavailable-visible", "browser-trust-error-visible", "browser-network-error-visible"]
+                 "portal-unavailable-visible", "browser-trust-error-visible", "browser-network-error-visible",
+                 "portal-protocol-error-visible", "portal-proxy-unavailable-visible", "portal-redirect-rejected-visible",
+                 "session-establish-failed-visible", "session-store-failed-visible", "account-timeout-visible",
+                 "account-unexpected-visible", "account-heading-visible", "planner-account-entry-visible",
+                 "open-planner-visible", "app-alert-visible", "app-sheet-visible", "springboard-alert-visible",
+                 "password-save-visible", "dev-error-overlay-visible"]
         text = "\n".join(f"ONESA_ACCOUNT_STATE member:cold:{flag}" for flag in flags)
         result = summarize(text + "\nONESA_ACCOUNT_STATE member:cold:reconnect-visible private-account")
         self.assertEqual(result["observed_states"], [f"member:cold:{flag}" for flag in flags])

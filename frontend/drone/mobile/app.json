@@ -12,14 +12,14 @@
     ],
     "ios": {
       "supportsTablet": true,
-      "bundleIdentifier": "eu.onesa.drone",
+      "bundleIdentifier": "onesa.drone",
       "config": {
         "usesNonExemptEncryption": false
       },
       "buildNumber": "2"
     },
     "android": {
-      "package": "eu.onesa.drone",
+      "package": "onesa.drone",
       "permissions": [],
       "versionCode": 2,
       "blockedPermissions": [

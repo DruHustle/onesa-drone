@@ -47,6 +47,11 @@ or change the checked-in product version. Existing release, staged acceptance an
 hardware gates still apply before dispatch. Internal beta distribution does not
 establish public launch or physical-device acceptance.
 
+The source check reads the current `main` reference and check runs with the
+workflow's read-only GitHub token on public and private repositories. It leaves
+checkout credentials disabled and stops if the reference cannot be confirmed
+or has moved since dispatch.
+
 The `requiredChecks` list in `.github/mobile-release.json` names the product CI
 checks that must have completed successfully on that exact main SHA. The workflow
 reads GitHub check runs with a read-only token before preparation and again before
@@ -68,7 +73,12 @@ release configuration. The signer still rejects pre-signed bundles. Both native
 packages must contain a nonempty JavaScript bundle with the expected product
 origin marker. Installed sign-in and connectivity need separate checks.
 
-## Existing identity
+## Store identity
+
+**Onesa Drone** uses `onesa.drone` as both the iOS bundle identifier and the
+Android application ID. Use matching store records and signing profiles.
+The separate Android test build uses `onesa.drone.bench`. Keep the sign-in
+callback at `onesadrone://account/callback`.
 
 See `.github/mobile-release.json` for this product's package, Xcode target and app ID.
 A mismatched package, version, signing certificate, Apple team or provisioning

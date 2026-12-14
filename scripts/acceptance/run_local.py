@@ -21,6 +21,8 @@ from cryptography.hazmat.primitives.asymmetric import rsa
 from loopback_tls import loopback_certificates
 from expire_native_session import verify_native_audit
 from native_start_diagnostics import read_portal_browser_diagnostics, read_service_start_failure, read_start_diagnostics
+from portal_warmup import page_receipt_count, warm_portal_identity
+from fixture_priority import prioritize
 
 scripts = Path(__file__).resolve().parent
 parser = argparse.ArgumentParser(
@@ -121,6 +123,44 @@ def verify_ios_portal_ipv6(ca, process):
     report("PASS iOS Portal fixture localhost TLS on IPv6 loopback")
 
 
+def warm_ios_portal_identity(ca):
+    client = fixture_client(ca)
+
+    def fetch():
+        try:
+            with client.open(portal_origin + "/api/v1/identity/jwks", timeout=30) as response:
+                return response.status, response.read(65_536)
+        except urllib.error.HTTPError as error:
+            return error.code, b""
+
+    result = warm_portal_identity(fetch)
+    report("ONESA_PORTAL_IDENTITY_WARMUP " + json.dumps(result))
+    if not result["answered"]:
+        raise RuntimeError("The Portal identity route did not answer through the fixture proxy")
+    report("PASS Portal identity route answered through the fixture proxy")
+
+
+def verify_ios_page_receipt(origin, key, ca):
+    client = fixture_client(ca)
+
+    def receipt(headers):
+        request = urllib.request.Request(origin + "/__onesa_fixture/page-receipt", headers=headers)
+        try:
+            with client.open(request, timeout=5) as response:
+                return response.status, response.read(256)
+        except urllib.error.HTTPError as error:
+            return error.code, b""
+
+    try:
+        refused, _ = receipt({})
+        status, body = receipt({"x-onesa-fixture-control": key})
+    except OSError:
+        raise RuntimeError("The iOS Portal page receipt is unavailable on host loopback") from None
+    if refused != 404 or page_receipt_count(status, body) != (0, 0):
+        raise RuntimeError("The iOS Portal page receipt must refuse a missing key and start at zero")
+    report("PASS iOS Portal page receipt requires the fixture key and starts at zero")
+
+
 def verify_fixture_control_denials(origin, key, ca, *, exhausted=False):
     client = fixture_client(ca)
     if not exhausted:
@@ -174,11 +214,17 @@ def report_ios_fixture_health(ca, key):
         report(f"ONESA_NATIVE_FIXTURE_DEPENDENCY_AFTER_FAILURE {service}:{'ready' if healthy else 'unavailable'}")
 
 
+# Each fixture server's outcome from fixture_priority: raised, skipped or refused.
+fixture_priority = {}
+
+
 def up(resources, label, args, cwd, extra=None):
     f = resources.enter_context(open(temp / (label + ".log"), "w"))
     p = subprocess.Popen(
         args, cwd=cwd, env=env | dict(extra or {}), stdout=f, stderr=f, start_new_session=True
     )
+    # start_new_session makes the server its own process-group leader.
+    fixture_priority[label] = prioritize(p.pid)
 
     def end():
         if p.poll() is None:
@@ -262,6 +308,15 @@ with contextlib.ExitStack() as resources:
             f"ssl_key_file={key}",
             "-c",
             f"ssl_cert_file={cert}",
+            # A disposable cluster per run: skip fsync so commits cannot stall
+            # behind the simulator's first-boot writes or swap on a 7 GB runner.
+            # SQL semantics are unchanged; only crash durability is given up.
+            "-c",
+            "fsync=off",
+            "-c",
+            "synchronous_commit=off",
+            "-c",
+            "full_page_writes=off",
         ],
         temp,
     )
@@ -446,8 +501,11 @@ with contextlib.ExitStack() as resources:
     )
     ready(54843, p)
     ready(54844, p)
+    report("ONESA_FIXTURE_PRIORITY " + json.dumps(fixture_priority, sort_keys=True))
     if args.native_ui == "ios":
         verify_ios_portal_ipv6(ca, p)
+        warm_ios_portal_identity(ca)
+        verify_ios_page_receipt(drone_origin, native_control_key, ca)
     report(
         "Running the Portal account component and API proxy, Drone web build, and both independent APIs over loopback TLS."
     )

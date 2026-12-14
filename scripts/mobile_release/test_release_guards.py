@@ -15,6 +15,24 @@ import source_guard
 import upload
 
 
+class ProductIdentityTests(unittest.TestCase):
+    def test_release_uses_only_the_approved_product_and_identifier(self):
+        config = release.load_config()
+        self.assertEqual(config["appId"], "onesa.drone")
+        self.assertEqual(config["repository"], "DruHustle/onesa-drone")
+        release.source_version(config)
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            manifest = root / ".github/mobile-release.json"
+            manifest.parent.mkdir()
+            for change in ({"appId": "eu." + config["appId"]}, {"appId": "onesa.other"},
+                           {"appId": config["appId"] + ".bench"}, {"repository": "DruHustle/other"}):
+                with self.subTest(change=change):
+                    manifest.write_text(json.dumps({**config, **change}))
+                    with self.assertRaisesRegex(ValueError, "Unexpected mobile release identity"):
+                        release.load_config(root)
+
+
 class SourceGuardTests(unittest.TestCase):
     def setUp(self):
         self.directory = tempfile.TemporaryDirectory()
@@ -294,6 +312,34 @@ class ExactProductCITests(unittest.TestCase):
         self.config = {"repository": "DruHustle/fixture", "requiredChecks": ["verify", "native"]}
         self.env = {"GITHUB_TOKEN": "synthetic-read-only-token", "GITHUB_RUN_ID": "99"}
         self.checks = [self.check("verify", 1), self.check("native", 2)]
+        self.ref = {"ref": "refs/heads/main", "object": {"type": "commit", "sha": self.sha}}
+        reader = patch("ci_gate.read_repository", return_value=self.ref)
+        self.read_main = reader.start()
+        self.addCleanup(reader.stop)
+
+    def test_main_requires_exact_ref_and_commit_after_independent_ci(self):
+        for result in (
+            None,
+            {},
+            {**self.ref, "ref": "refs/heads/staging"},
+            {**self.ref, "object": None},
+            {**self.ref, "object": {"type": "tag", "sha": self.sha}},
+            {**self.ref, "object": {"type": "commit", "sha": "b" * 40}},
+        ):
+            with self.subTest(result=result), self.assertRaisesRegex(ValueError, "current main"):
+                self.read_main.return_value = result
+                ci_gate.verify(self.config, self.sha, self.env, call=self.call)
+
+    def test_no_anonymous_fallback_if_private_github_access_is_missing(self):
+        with self.assertRaisesRegex(ValueError, "Read-only GitHub"):
+            ci_gate.verify(self.config, self.sha, {**self.env, "GITHUB_TOKEN": ""}, call=self.call)
+        self.read_main.assert_not_called()
+        self.read_main.side_effect = ValueError("Access denied")
+        with self.assertRaisesRegex(ValueError, "Access denied"):
+            ci_gate.verify(self.config, self.sha, self.env, call=self.call)
+        self.read_main.assert_called_once_with(
+            self.config["repository"], "git/ref/heads/main", self.env["GITHUB_TOKEN"]
+        )
 
     def check(self, name, identifier):
         return {"name": name, "id": identifier, "head_sha": self.sha, "app": {"id": 15368, "slug": "github-actions"},
