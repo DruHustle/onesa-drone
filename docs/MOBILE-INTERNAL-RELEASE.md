@@ -18,8 +18,8 @@ unused positive `build_number`, and `android`, `ios`, or `both`.
 For a first manual Play Console upload, select `android-console` with a reviewed
 main SHA and unused build number. The Android signing environment verifies the
 upload certificate, the signed bundle bytes and the prepared source. After a
-successful run, download the seven-day `internal-android` artifact and extract
-`upload.aab` and its receipt. This mode skips Google publisher credentials and
+successful run, download `upload.aab` directly and match its SHA-256 against the receipt
+in the seven-day `internal-android` archive. This mode skips Google publisher credentials and
 all store submissions. Use the existing internal track for subsequent API uploads.
 
 For every Android destination, an authorized operator must inspect this app's Google
@@ -95,12 +95,24 @@ values in this repository's protected `mobile-internal` environment.
 | `ANDROID_PLAY_UPLOAD_KEYSTORE_BASE64` | Base64 bytes of the existing Google Play upload keystore |
 | `ANDROID_PLAY_UPLOAD_STORE_PASSWORD` | Its keystore password |
 | `ANDROID_PLAY_UPLOAD_KEY_PASSWORD` | The independently confirmed upload-key password |
-| `GOOGLE_PLAY_SERVICE_ACCOUNT_JSON` | Existing service account with access to this Play app |
+| `GOOGLE_PLAY_SERVICE_ACCOUNT_JSON` | Only for the legacy service_account_json mode |
 
 | Android variable | Purpose |
 | --- | --- |
 | `ANDROID_PLAY_UPLOAD_ALIAS` | Existing upload-key alias |
 | `ANDROID_PLAY_UPLOAD_CERT_SHA256` | SHA-256 fingerprint independently read from Play Console |
+
+For keyless internal publishing, set these protected environment variables.
+
+- Set `GOOGLE_PLAY_AUTH_MODE` to `workload_identity_federation`.
+- Set `GOOGLE_PLAY_WORKLOAD_IDENTITY_PROVIDER` to the full Google provider resource name.
+- Set `GOOGLE_PLAY_SERVICE_ACCOUNT_EMAIL` to the dedicated Drone publisher account.
+
+Restrict the provider to this repository and owner IDs, the main branch, the
+mobile-internal environment and this workflow. Grant the service account access
+only to this app for testing releases. The Android publishing step requests a
+ten-minute Android Publisher token. Federation failures stop the upload.
+Leaving all three variables unset preserves the existing JSON path.
 
 The key password is not assumed to equal the store password. An existing direct APK
 `android-distribution` key is not automatically the Play upload key. No replacement

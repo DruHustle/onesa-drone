@@ -250,6 +250,7 @@ class PackagedPayloadTests(unittest.TestCase):
     def test_console_path_keeps_signing_inputs_and_never_selects_publisher(self):
         env = {name: "synthetic" for name in release.SECRET_NAMES["android"] + release.VARIABLE_NAMES["android"]}
         env.pop("GOOGLE_PLAY_SERVICE_ACCOUNT_JSON")
+        env.pop("GOOGLE_PLAY_ACCESS_TOKEN")
         env["ANDROID_PLAY_UPLOAD_CERT_SHA256"] = "ab" * 32
         release.preflight("android", env, signing_only=True)
         with self.assertRaisesRegex(ValueError, "GOOGLE_PLAY_SERVICE_ACCOUNT_JSON"):
@@ -267,6 +268,25 @@ class PackagedPayloadTests(unittest.TestCase):
             self.assertIn("if: inputs.platform == 'both' || inputs.platform == 'android'\n", step)
         self.assertIn("if: success() || (always() && inputs.platform != 'android-console')", workflow)
         self.assertIn("release.py console --platform android", workflow)
+
+    def test_keyless_upload_and_direct_bundle_are_separate(self):
+        workflow = (release.ROOT / ".github/workflows/mobile-internal-release.yml").read_text()
+        self.assertEqual(workflow.count("id-token: write"), 1)
+        job = workflow.split("\n  android:", 1)[1].split("\n  ios:", 1)[0]
+        self.assertIn("id-token: write", job)
+        steps = job.split("\n      - ")[1:]
+        auth, = [step for step in steps if "google-github-actions/auth@" in step]
+        for guard in ("inputs.platform == 'both' || inputs.platform == 'android'",
+                      "inputs.play_console_reviewed == true", "github.run_attempt == '1'",
+                      "env.GOOGLE_PLAY_AUTH_MODE == 'workload_identity_federation'",
+                      "create_credentials_file: false", "export_environment_variables: false"):
+            self.assertIn(guard, auth)
+        self.assertLess(job.index("release.py sign"), job.index(auth))
+        self.assertIn("release.py upload --platform android", steps[steps.index(auth) + 1])
+        direct, = [step for step in steps if "archive: false" in step]
+        self.assertIn("if: success() && inputs.platform == 'android-console'", direct)
+        self.assertIn("/artifacts/upload.aab", direct)
+        self.assertLess(job.index("release.py console"), job.index(direct))
 
     def test_console_checks_signed_receipt_digest_and_current_source_without_upload(self):
         config = release.load_config()
