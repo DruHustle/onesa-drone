@@ -892,6 +892,17 @@ final class AccountTests: XCTestCase {
             let web = try XCTUnwrap(inSheet("Email address", browserOnly: true, readyForInput: true))
             checkpoint("browser-ready")
             try await login(role, in: web, factor: factor, remember: true)
+            // A submitted form can still be in Safari. Observe the real callback
+            // through the fixture before taking a snapshot of the app again.
+            let deadline = Date().addingTimeInterval(120)
+            var receipt = try await receivedPortalPages()
+            while receipt.exchanges == pagesBefore.exchanges && Date() < deadline {
+                try await Task.sleep(nanoseconds: 750_000_000)
+                receipt = try await receivedPortalPages()
+            }
+            _ = try XCTUnwrap(receipt.exchanges == pagesBefore.exchanges + 1 ? true : nil,
+                              "Exactly one native exchange follows cold sign-in")
+            checkpoint("exchange-observed")
         }
         let identity = app.staticTexts.matching(NSPredicate(format: "label CONTAINS %@", address)).firstMatch
         let returned = waitFor({ identity.exists }, seconds: 45)

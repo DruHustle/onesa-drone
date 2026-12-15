@@ -11,7 +11,7 @@ PHASES = (
     r"(start|account-screen-ready|start-receipt-requested|sign-in-touch-requested|sign-in-tapped|"
     r"consent-tapped|consent-retried|consent-dismissed|portal-page-served|portal-session-reused|portal-page-not-served|browser-wait-failed|browser-ready|credentials-filled|mfa-visible|submitted|"
     r"unexpected-credential-route|interaction-not-observed|fixture-read-retried|ui-query-stalled|poll-issue-tolerated|retry-visible-form-touch|retry-unobserved-start-touch|"
-    r"identity-returned|private-planner-open|keychain-restored|central-logout)"
+    r"exchange-observed|identity-returned|private-planner-open|keychain-restored|central-logout)"
 )
 
 

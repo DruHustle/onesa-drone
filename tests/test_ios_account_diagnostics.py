@@ -10,6 +10,15 @@ from scripts.acceptance.native_start_diagnostics import (
 
 
 class IOSAccountDiagnosticsTests(unittest.TestCase):
+    def test_exchange_and_display_are_separate_checkpoints(self):
+        result = summarize("""
+ONESA_ACCOUNT_CHECKPOINT member:cold:submitted
+ONESA_ACCOUNT_CHECKPOINT member:cold:exchange-observed
+ONESA_ACCOUNT_CHECKPOINT member:cold:identity-returned
+""")
+        self.assertEqual(result["checkpoints"], ["member:cold:submitted", "member:cold:exchange-observed",
+                                                 "member:cold:identity-returned"])
+
     def test_private_text_is_never_returned(self):
         result = summarize("""
 Test Case '-[AccountTests testPortalSignInAndSystemCallback]' started.
