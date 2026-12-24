@@ -10,7 +10,7 @@ from scripts.verify_native_metro import NoRedirect, PreflightFailure, evaluate, 
 class NativeMetroPreflightTests(unittest.TestCase):
     VALID = b'var __DEV__=true;const API="https://127.0.0.1:54844"+"/api/v1/auth/mobile";/*private*/'
     PLANNER = (b'var __DEV__=true;const API="https://drone.onesa.eu/api/v1/auth/mobile";'
-               b'/*Drone Mission Control;Save encrypted draft;Physical launch and remote commands disabled;private*/')
+               b'/*Where deliveries learn to fly.;Save encrypted draft;Physical launch and remote commands are disabled;private*/')
 
     def response(self, body=None, status=200, content_type='application/javascript; charset=UTF-8'):
         response = Mock()

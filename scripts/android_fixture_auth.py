@@ -24,6 +24,7 @@ def startup_classification(text, process_running):
                                          "Unable to connect to Metro", "Failed to connect to /10.0.2.2:8081"),
         "javascript-runtime-error": ("JavascriptException", "TypeError:", "ReferenceError:",
                                      "Invariant Violation", "Unable to resolve module"),
+        "opening-visible": ('text="Where deliveries learn to fly."',),
         "planner-visible": ('text="Mission planner"', 'content-desc="Mission planner"'),
     }
     observed = [label for label, values in signatures.items() if any(value in text for value in values)]
@@ -132,32 +133,36 @@ def main():
                 "Could not reset the disposable role's Chrome data")
         try:
             reset_native_planner()
-            find("Mission planner", timeout=105)
+            find("Where deliveries learn to fly.", timeout=105)
         except (OSError, RuntimeError, ValueError, subprocess.SubprocessError):
             record_startup_failure(before_credentials=role == "member")
             raise
-        tap("Onesa account")
         for state in ("signed-out", "active"):
-            tap("Sign in with Onesa")
+            tap("Sign in with Onesa", scroll=True)
             helper = Path(__file__).parent / "android-emulator-ui" / "portal.cjs"
             child = subprocess.run(["node", str(helper), role, state], capture_output=True, timeout=125)
             if child.returncode != 0:
                 print("Portal browser checkpoints: " + ", ".join(portal_observations(child.stdout)), flush=True)
                 sys.exit(f"Android Chrome Portal form failed for {role} / {state} (stage {child.returncode})")
-            find(label, timeout=85)
-            find(f"Synthetic {role} · {role}@example.test")
+            # A confirmed account opens its own planner. The account page
+            # behind it states who signed in and what they may do.
+            find("Mission planner", timeout=85)
+            tap(f"Account, {role}@example.test")
+            find(label)
+            find(f"Synthetic {role}")
+            find(f"{role}@example.test")
             tap("Open my field planner")
             find("Mission planner")
-            find(f"{role}@example.test")
+            find(f"Account, {role}@example.test")
             print(f"PASS Android 13 Chrome Custom Tab / {role} / {state} / native role and planner", flush=True)
             if state == "signed-out":
                 expire_product_session(role)
                 # AccountHome revalidates the foreground planner every 30s.
                 # Its genuine 401 clears the local session and closes the planner.
                 find("Your Onesa session or workspace access has changed. Sign in again.", timeout=85)
-                find("Sign in with Onesa")
+                find("Sign in with Onesa", scroll=True)
                 print(f"PASS Android / {role} / expired product session requires sign-in", flush=True)
-        tap(f"{role}@example.test")
+        tap(f"Account, {role}@example.test")
         tap("Sign out of Onesa")
         find("Signed out of Onesa.", timeout=45)
         print(f"PASS Android / {role} / confirmed central sign-out")

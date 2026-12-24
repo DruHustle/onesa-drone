@@ -60,6 +60,20 @@ final class PlannerTests: XCTestCase {
         XCTFail("Requested planner tab heading")
     }
 
+    /// Every signed-out launch starts on the opening. Its buttons are enabled
+    /// once the app has checked for a saved session.
+    @MainActor private func openDevicePlanner(within seconds: TimeInterval) {
+        XCTAssertTrue(appears(app.staticTexts["Where deliveries learn to fly."], within: seconds))
+        XCTAssertTrue(appears(app.staticTexts["Simulation only. No aircraft is connected or controlled."], within: 10))
+        let plan = app.buttons["Plan on this device"]
+        XCTAssertTrue(appears(plan, within: 10))
+        reveal(plan)
+        let deadline = Date().addingTimeInterval(15)
+        while !plan.isEnabled && Date() < deadline { Thread.sleep(forTimeInterval: 0.25) }
+        XCTAssertTrue(plan.isEnabled, "Device planner entry is enabled")
+        plan.tap()
+    }
+
     @MainActor private func reveal(_ element: XCUIElement) {
         let scroll = app.scrollViews.firstMatch
         XCTAssertTrue(appears(scroll, within: 10))
@@ -97,10 +111,10 @@ final class PlannerTests: XCTestCase {
     @MainActor func testOfflineDraftSurvivesRelaunchAndHardwareStaysLocked() throws {
         continueAfterFailure = false
         app.launch()
-        XCTAssertTrue(appears(app.staticTexts["Drone Mission Control"], within: 100))
+        openDevicePlanner(within: 100)
         // The first screen can still be rendering; a stall here must not fail a present screen.
         XCTAssertTrue(appears(app.staticTexts["Mission planner"], within: 10))
-        XCTAssertTrue(appears(app.staticTexts["SIMULATION ONLY · Physical launch and remote commands disabled"], within: 10))
+        XCTAssertTrue(appears(app.staticTexts["Simulation only. Physical launch and remote commands are disabled."], within: 10))
         try capture("planner.png")
         openTab("Missions")
         XCTAssertTrue(appears(app.staticTexts["No saved routes yet. Create one under Plan."], within: 10))
@@ -120,7 +134,8 @@ final class PlannerTests: XCTestCase {
 
         app.terminate()
         app.launch()
-        XCTAssertTrue(appears(app.staticTexts["Mission planner"], within: 75))
+        openDevicePlanner(within: 75)
+        XCTAssertTrue(appears(app.staticTexts["Mission planner"], within: 10))
         openTab("Missions")
         let title = app.staticTexts["Example security perimeter"]
         XCTAssertTrue(appears(title, within: 15))

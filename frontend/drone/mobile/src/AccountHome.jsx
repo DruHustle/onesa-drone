@@ -216,8 +216,7 @@ export default function AccountHome({ colors, children }) {
               </View>
               {account.workspaces.map((w) => (
                 <View key={w.id} style={[styles.row, styles.item, { borderColor: colors.border }]}>
-                  <Body colors={colors} style={styles.grow}>{w.name}</Body>
-                  <Body colors={colors} muted>{w.role}</Body>
+                  <Body colors={colors} style={styles.grow}>{w.name} · {w.role}</Body>
                 </View>
               ))}
               {!account.workspaces.length && (

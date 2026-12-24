@@ -28,7 +28,13 @@ def shell(*args, **kwargs):
     return adb("shell", *args, **kwargs)
 
 
-def find(label, *, scroll=False, timeout=45, contains=False, widget=None, resource=None):
+def disabled_at(node, x, y):
+    bounds = [int(value) for value in re.findall(r"-?\d+", node.get("bounds", ""))]
+    return (node.get("enabled") == "false" and len(bounds) == 4
+            and bounds[0] <= x <= bounds[2] and bounds[1] <= y <= bounds[3])
+
+
+def find(label, *, scroll=False, timeout=45, contains=False, widget=None, resource=None, enabled=False):
     deadline = time.monotonic() + timeout
     previous = None
     down = True
@@ -48,7 +54,11 @@ def find(label, *, scroll=False, timeout=45, contains=False, widget=None, resour
                 continue
             bounds = [int(value) for value in re.findall(r"-?\d+", node.get("bounds", ""))]
             if len(bounds) == 4 and bounds[2] > bounds[0] and bounds[3] > bounds[1]:
-                return (bounds[0] + bounds[2]) // 2, (bounds[1] + bounds[3]) // 2
+                x, y = (bounds[0] + bounds[2]) // 2, (bounds[1] + bounds[3]) // 2
+                # A button that is not ready is disabled itself; its label is not.
+                if enabled and any(disabled_at(other, x, y) for other in nodes):
+                    continue
+                return x, y
         if scroll and nodes:
             viewport = [(n.get("resource-id"), n.get("bounds"), n.get("text"), n.get("content-desc")) for n in nodes]
             if previous == viewport:
@@ -61,7 +71,7 @@ def find(label, *, scroll=False, timeout=45, contains=False, widget=None, resour
 
 
 def tap(label, **options):
-    x, y = find(label, **options)
+    x, y = find(label, enabled=True, **options)
     shell("input", "tap", str(x), str(y))
 
 
@@ -77,6 +87,14 @@ def receipt(message):
 def launch():
     result = shell("am", "start", "-W", "-n", APP_ID + "/.MainActivity", timeout=75)
     require("Status: ok" in result, "Android did not launch the release activity")
+
+
+def open_device_planner():
+    # Every signed-out launch starts on the opening. Its buttons are enabled
+    # once the app has checked for a saved session.
+    find("Where deliveries learn to fly.", timeout=105)
+    find("Simulation only. No aircraft is connected or controlled.", scroll=True)
+    tap("Plan on this device", scroll=True)
 
 
 def offline_readback():
@@ -209,6 +227,7 @@ def exercise(apk, screenshots=None):
                 require("Success" in adb("install", str(apk), timeout=90), "Could not install universal APK")
                 verify_offline()
                 launch()
+                open_device_planner()
                 find("Mission planner")
                 receipt("Offline cold launch")
                 tap("Load example", scroll=True)
@@ -217,6 +236,7 @@ def exercise(apk, screenshots=None):
                 shell("am", "force-stop", APP_ID)
                 require(not shell("pidof", APP_ID, check=False), "Android did not stop the app")
                 launch()
+                open_device_planner()
                 tap("Missions")
                 find("Example security perimeter", scroll=True)
                 tap("Open route", scroll=True)

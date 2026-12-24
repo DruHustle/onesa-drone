@@ -69,6 +69,8 @@ class StartupDiagnosticsTests(unittest.TestCase):
             'System UI isn\'t responding <node text="Mission planner"/>', True
         )
         self.assertEqual(result["observations"], ["system-ui-not-responding", "planner-visible"])
+        result = startup_classification('<node text="Where deliveries learn to fly."/>', True)
+        self.assertEqual(result["observations"], ["opening-visible"])
 
     def test_untrusted_account_values_never_enter_diagnostic_result(self):
         private = "synthetic-password-example callback?code=private-example person@example.test"
