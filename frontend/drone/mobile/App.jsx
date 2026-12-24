@@ -19,6 +19,7 @@ import AccountHome from "./src/AccountHome.jsx";
 import {privateStore} from "./src/mobile-account.mjs";
 import ObservationLog from "./src/ObservationLog.jsx";
 import BrandLockup from "./src/BrandLockup.jsx";
+import TabIcon from "./src/TabIcon.jsx";
 
 const TABS = ["Plan", "Monitor", "Video", "Missions", "Aircraft"];
 const STORAGE_WARNING = "Encrypted storage unavailable. Drafts are not saved.";
@@ -149,21 +150,23 @@ function Screen({account, colors, openAccount}) {
     "Privacy, people, livestock and wildlife risks were assessed",
     "Battery, link, failsafes and return-to-home were verified on the actual aircraft",
   ];
-  return <SafeAreaView style={[styles.root,{backgroundColor:colors.canvas}]} edges={["top","bottom"]}>
+  return <SafeAreaView style={[styles.root,{backgroundColor:colors.canvas}]} edges={["top"]}>
     <StatusBar barStyle={colors.canvas==="#0B1823"?"light-content":"dark-content"}/>
     <View style={[styles.header,{borderBottomColor:colors.border,borderBottomWidth:1}]}>
       <BrandLockup colors={colors}/>
-      <Text style={[styles.brand,{color:colors.text}]}>Drone Mission Control</Text>
       {openAccount
-        ? <Button secondary colors={colors} onPress={openAccount}>{account ? account.email : "Onesa account"}</Button>
+        ? <Pressable accessibilityRole="button" accessibilityLabel={account ? "Account, "+account.email : "Sign in to Onesa"}
+            onPress={openAccount} style={({pressed})=>[styles.pill,{borderColor:colors.border,backgroundColor:colors.surface,opacity:pressed?0.75:1}]}>
+            <Text style={[styles.label,{color:colors.text}]}>{account ? "Account" : "Sign in"}</Text>
+          </Pressable>
         : <Body colors={colors} small>Bench edition · Device-only records</Body>}
-      <Body colors={colors} muted small>CHUBORY A77 prototype  ·  Offline planner  ·  No live aircraft connection</Body>
     </View>
     <ScrollView style={styles.scroll} contentContainerStyle={styles.content}
       keyboardShouldPersistTaps="handled" keyboardDismissMode="on-drag">
       <View style={{paddingTop:15,gap:5}}>
         <Text accessibilityRole="header" style={[styles.title,{color:colors.text}]}>{title}</Text>
-        <Body colors={colors} muted small>SIMULATION ONLY · Physical launch and remote commands disabled</Body>
+        <Body colors={colors} muted small>Simulation only. Physical launch and remote commands are disabled.</Body>
+        <Body colors={colors} muted small>CHUBORY A77 prototype · Offline planner · No live aircraft connection</Body>
       </View>
       {!!notice && <View style={[styles.notice,{borderColor:colors.brand,backgroundColor:colors.surface}]}>
         <Text accessibilityLiveRegion="polite" style={[styles.small,{color:colors.text}]}>{notice}</Text>
@@ -311,13 +314,13 @@ function Screen({account, colors, openAccount}) {
       </>}
       <BenchPanel store={store} visible={tab==="Aircraft"} colors={colors}/>
     </ScrollView>
-    <View style={[styles.tabRail,{borderColor:colors.border,backgroundColor:colors.surface}]}>
+    <SafeAreaView edges={["bottom","left","right"]} style={[styles.tabRail,{borderColor:colors.border,backgroundColor:colors.surface}]}>
       {TABS.map(next=><Pressable key={next} testID={"planner-tab-"+next} accessibilityRole="tab"
         accessibilityState={{selected:next===tab}} onPress={()=>switchTab(next)} style={styles.tab}>
-        <View style={[styles.marker,{backgroundColor:next===tab?colors.brand:"transparent"}]}/>
+        <TabIcon name={next} color={next===tab?colors.brand:colors.muted}/>
         <Text style={[styles.tabText,{color:next===tab?colors.brand:colors.muted}]}>{next}</Text>
       </Pressable>)}
-    </View>
+    </SafeAreaView>
   </SafeAreaView>;
 }
 export function OfflineBenchApp() {

@@ -99,6 +99,9 @@
 .flight-plan-items summary {
   cursor: pointer;
 }
+:root {
+  --onesa-font-body: "Onest", Arial, Helvetica, sans-serif;
+}
 * {
   box-sizing: border-box;
 }
@@ -107,7 +110,7 @@ body {
   font-family: var(--onesa-font-body);
   color: var(--onesa-text);
   background: var(--onesa-canvas);
-  font-size: 14px;
+  font-size: 1rem;
   line-height: 1.55;
 }
 button,
@@ -128,8 +131,8 @@ button {
   color: var(--onesa-text);
   background: var(--onesa-canvas);
   border: 1px solid var(--onesa-border);
-  border-radius: 5px;
-  min-height: 40px;
+  border-radius: 10px;
+  min-height: 44px;
   padding: 9px 14px;
   transition: background 0.15s;
 }
@@ -184,12 +187,12 @@ h2 {
   font-weight: 600;
 }
 h3 {
-  font-size: 16px;
+  font-size: 1.125rem;
   font-weight: 600;
 }
 small,
 .fine {
-  font-size: 12px;
+  font-size: 0.8125rem;
   color: var(--onesa-muted);
 }
 small {
@@ -198,9 +201,9 @@ small {
 input,
 select,
 textarea {
-  min-height: 42px;
+  min-height: 44px;
   border: 1px solid var(--onesa-border);
-  border-radius: 4px;
+  border-radius: 10px;
   padding: 10px 12px;
   background: var(--onesa-canvas);
   color: var(--onesa-text);
@@ -214,7 +217,7 @@ textarea {
 label {
   display: grid;
   gap: 6px;
-  font-size: 13px;
+  font-size: 0.9375rem;
   font-weight: 500;
 }
 form {
@@ -237,7 +240,7 @@ input[type="range"] {
   accent-color: var(--onesa-accent);
 }
 .eyebrow {
-  font-size: 12px;
+  font-size: 0.8125rem;
   letter-spacing: 1.5px;
   font-weight: 600;
   color: var(--onesa-muted);
@@ -295,10 +298,11 @@ input[type="range"] {
   letter-spacing: 0;
   color: var(--brand-product);
 }
-.drone-overview-hero .brand-lockup,
+.opening .brand-lockup,
 .login-visual .brand-lockup {
-  --brand-ink: #edf5f2;
+  --brand-ink: #f4faf9;
   --brand-product: #a8e6d6;
+  font-size: clamp(1.6rem, 1.3rem + 1vw, 2rem);
 }
 @media (prefers-color-scheme: dark) {
   .brand-lockup {
@@ -331,7 +335,7 @@ input[type="range"] {
   top: 8px;
 }
 .sidebar {
-  width: 240px;
+  width: 256px;
   position: fixed;
   inset: 0 auto 0 0;
   padding: 30px 18px 20px;
@@ -352,14 +356,14 @@ input[type="range"] {
   display: flex;
   gap: 10px;
   align-items: center;
-  font-size: 13px;
+  font-size: 0.9375rem;
   margin: 0 6px 22px;
   padding: 12px 0;
   border-top: 1px solid var(--onesa-divider);
   border-bottom: 1px solid var(--onesa-divider);
 }
 .workspace small {
-  font-size: 12px;
+  font-size: 0.8125rem;
 }
 .workspace-symbol,
 .avatar {
@@ -384,7 +388,7 @@ input[type="range"] {
   margin-bottom: 16px;
 }
 .sidebar summary {
-  font-size: 12px;
+  font-size: 0.8125rem;
   letter-spacing: 1.5px;
   color: var(--onesa-muted);
   padding: 4px 11px;
@@ -408,11 +412,11 @@ input[type="range"] {
   gap: 12px;
   padding: 8px 12px;
   border: 0;
-  border-radius: 4px;
+  border-radius: 10px;
   text-align: left;
   background: transparent;
   min-height: 40px;
-  font-size: 14px;
+  font-size: 0.9375rem;
   line-height: 20px;
   color: var(--onesa-muted);
   margin: 2px 0;
@@ -428,12 +432,12 @@ input[type="range"] {
 }
 .sidebar-foot {
   padding: 14px 10px 0;
-  font-size: 13px;
+  font-size: 0.9375rem;
   border-top: 1px solid var(--onesa-divider);
   margin-top: 12px;
 }
 .sidebar-foot small {
-  font-size: 12px;
+  font-size: 0.8125rem;
   margin-left: 14px;
 }
 .simulation-dot,
@@ -450,7 +454,7 @@ input[type="range"] {
   background: var(--onesa-warning);
 }
 .main-shell {
-  margin-left: 240px;
+  margin-left: 256px;
 }
 .topbar {
   height: 70px;
@@ -459,7 +463,7 @@ input[type="range"] {
   justify-content: space-between;
   padding: 0 38px;
   border-bottom: 1px solid var(--onesa-divider);
-  font-size: 13px;
+  font-size: 0.9375rem;
   color: var(--onesa-muted);
 }
 .topbar > div {
@@ -474,10 +478,10 @@ input[type="range"] {
 .connection {
   display: flex;
   align-items: center;
-  font-size: 13px;
+  font-size: 0.9375rem;
 }
 .avatar {
-  font-size: 12px;
+  font-size: 0.8125rem;
   color: var(--onesa-text);
 }
 .menu {
@@ -497,7 +501,7 @@ main#main {
 }
 .page-heading > div > p:last-child {
   color: var(--onesa-muted);
-  font-size: 12px;
+  font-size: 1.0625rem;
   margin-top: 8px;
 }
 .page-heading .eyebrow {
@@ -510,7 +514,7 @@ main#main {
   flex-wrap: wrap;
 }
 .actions button {
-  font-size: 12px;
+  font-size: 0.9375rem;
 }
 .simulation-banner {
   display: flex;
@@ -519,11 +523,11 @@ main#main {
   padding: 12px 0;
   border-top: 1px solid var(--onesa-divider);
   border-bottom: 1px solid var(--onesa-divider);
-  font-size: 13px;
+  font-size: 0.9375rem;
   margin-bottom: 28px;
 }
 .simulation-banner span {
-  font-size: 12px;
+  font-size: 0.8125rem;
   letter-spacing: 1px;
   white-space: nowrap;
   color: var(--onesa-accent);
@@ -546,7 +550,7 @@ main#main {
   border: 0;
 }
 .metric p {
-  font-size: 13px;
+  font-size: 0.9375rem;
   color: var(--onesa-muted);
   margin-bottom: 10px;
 }
@@ -559,7 +563,7 @@ main#main {
   overflow-wrap: anywhere;
 }
 .metric small {
-  font-size: 12px;
+  font-size: 0.8125rem;
   margin-top: 10px;
 }
 .section-heading {
@@ -571,7 +575,7 @@ main#main {
 }
 .section-heading p,
 .section-heading > span {
-  font-size: 13px;
+  font-size: 0.9375rem;
   color: var(--onesa-muted);
 }
 .visual {
@@ -605,7 +609,7 @@ main#main {
   gap: 10px;
 }
 .visual-top > span:last-child {
-  font-size: 12px;
+  font-size: 0.8125rem;
   letter-spacing: 1.2px;
   color: #18353c;
   background: #eff6f0df;
@@ -623,12 +627,12 @@ main#main {
 .scene-controls label {
   display: flex;
   align-items: center;
-  font-size: 12px;
+  font-size: 0.8125rem;
   white-space: nowrap;
   gap: 6px;
 }
 .scene-controls select {
-  font-size: 12px;
+  font-size: 0.8125rem;
   min-height: 30px;
   padding: 4px 8px;
   width: auto;
@@ -659,15 +663,15 @@ main#main {
 .reference-fallback-images { display: flex; width: 100%; max-width: 780px; gap: 8px; margin: 12px 0; }
 .reference-fallback-images img { width: calc((100% - 16px) / 3); height: auto; object-fit: contain; }
 .reference-status, .reference-library { background: var(--onesa-surface); color: var(--onesa-text); padding: 10px 18px; }
-.reference-status { display: flex; flex-wrap: wrap; align-items: center; gap: 10px; font-size: 12px; }
+.reference-status { display: flex; flex-wrap: wrap; align-items: center; gap: 10px; font-size: 0.8125rem; }
 .reference-status button { min-height: 36px; padding: 6px 10px; }
-.reference-library { border-top: 1px solid var(--onesa-divider); font-size: 12px; line-height: 1.6; }
+.reference-library { border-top: 1px solid var(--onesa-divider); font-size: 0.8125rem; line-height: 1.6; }
 .reference-library summary { cursor: pointer; min-height: 32px; }
 .reference-library > p { color: var(--onesa-muted); margin: 4px 0 14px; }
 .reference-model-grid { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 18px; }
 .reference-model-grid article { min-width: 0; overflow-wrap: anywhere; }
 .reference-model-grid img { width: 100%; height: auto; display: block; aspect-ratio: 8 / 5; object-fit: contain; background: #f5f7fa; border-radius: 4px; }
-.reference-model-grid h3 { font-size: 14px; margin: 8px 0 4px; }
+.reference-model-grid h3 { font-size: 1rem; margin: 8px 0 4px; }
 .reference-model-grid p { color: var(--onesa-muted); margin: 4px 0 8px; }
 .reference-model-grid a { color: var(--onesa-accent); display: inline-flex; align-items: center; min-height: 24px; }
 @media (max-width: 600px) {
@@ -685,13 +689,12 @@ main#main {
   display: inline-flex;
   align-items: center;
   gap: 6px;
-  font-size: 12px;
+  font-size: 0.8125rem;
   color: var(--onesa-info);
   background: var(--onesa-info-surface);
-  border-radius: 3px;
-  padding: 4px 7px;
+  border-radius: 999px;
+  padding: 4px 10px;
   white-space: nowrap;
-  text-transform: capitalize;
 }
 .badge.good {
   color: var(--onesa-success);
@@ -725,14 +728,14 @@ main#main {
   flex: 1;
 }
 .fleet-row strong {
-  font-size: 12px;
+  font-size: 0.8125rem;
 }
 .fleet-row small {
-  font-size: 12px;
+  font-size: 0.8125rem;
 }
 .battery {
   min-width: 65px;
-  font-size: 12px;
+  font-size: 0.8125rem;
 }
 meter,
 progress {
@@ -762,12 +765,12 @@ meter::-webkit-meter-optimum-value {
   min-width: 0;
 }
 .mission-row strong {
-  font-size: 12px;
+  font-size: 0.8125rem;
   display: block;
   overflow-wrap: anywhere;
 }
 .mission-row small {
-  font-size: 12px;
+  font-size: 0.8125rem;
 }
 .route-symbol {
   width: 30px;
@@ -785,7 +788,7 @@ meter::-webkit-meter-optimum-value {
 .empty {
   padding: 32px 20px;
   color: var(--onesa-muted);
-  font-size: 13px;
+  font-size: 0.9375rem;
   border-bottom: 1px solid var(--onesa-divider);
 }
 .aircraft-grid {
@@ -817,7 +820,7 @@ meter::-webkit-meter-optimum-value {
   position: absolute;
   left: 14px;
   bottom: 10px;
-  font-size: 12px;
+  font-size: 0.8125rem;
   text-transform: uppercase;
   letter-spacing: 1px;
 }
@@ -828,7 +831,7 @@ meter::-webkit-meter-optimum-value {
   align-items: center;
 }
 .aircraft-item > p {
-  font-size: 12px;
+  font-size: 0.8125rem;
   margin-top: 8px;
   color: var(--onesa-muted);
 }
@@ -839,12 +842,12 @@ meter::-webkit-meter-optimum-value {
   margin: 20px 0;
 }
 .specs dt {
-  font-size: 12px;
+  font-size: 0.8125rem;
   color: var(--onesa-muted);
 }
 .specs dd {
   margin: 2px 0;
-  font-size: 12px;
+  font-size: 0.8125rem;
 }
 .row-actions {
   display: flex;
@@ -852,13 +855,13 @@ meter::-webkit-meter-optimum-value {
   gap: 6px;
 }
 .row-actions button {
-  font-size: 13px;
+  font-size: 0.9375rem;
   padding: 6px 10px;
   min-height: 40px;
 }
 .maintenance-list {
   padding-left: 18px;
-  font-size: 12px;
+  font-size: 0.8125rem;
 }
 .mission-select {
   max-width: 460px;
@@ -894,14 +897,14 @@ meter::-webkit-meter-optimum-value {
 }
 .mission-detail > p {
   color: var(--onesa-muted);
-  font-size: 12px;
+  font-size: 0.8125rem;
 }
 .detail-list > div {
   display: flex;
   gap: 20px;
   justify-content: space-between;
   padding: 10px 0;
-  font-size: 12px;
+  font-size: 0.8125rem;
   border-bottom: 1px solid var(--onesa-divider);
 }
 .detail-list dt {
@@ -915,7 +918,7 @@ meter::-webkit-meter-optimum-value {
   margin: 20px 0;
 }
 .mission-actions button {
-  font-size: 13px;
+  font-size: 0.9375rem;
 }
 .timeline {
   list-style: none;
@@ -930,7 +933,7 @@ meter::-webkit-meter-optimum-value {
   margin-left: 5px;
   padding: 0 0 20px 20px;
   position: relative;
-  font-size: 12px;
+  font-size: 0.8125rem;
 }
 .timeline li:before {
   content: "";
@@ -948,11 +951,11 @@ meter::-webkit-meter-optimum-value {
   gap: 12px;
 }
 .timeline time {
-  font-size: 12px;
+  font-size: 0.8125rem;
   color: var(--onesa-muted);
 }
 .timeline p {
-  font-size: 13px;
+  font-size: 0.9375rem;
   margin: 6px 0;
   color: var(--onesa-muted);
 }
@@ -974,7 +977,7 @@ meter::-webkit-meter-optimum-value {
   margin: 26px 0;
 }
 .chart figcaption {
-  font-size: 12px;
+  font-size: 0.8125rem;
   margin-bottom: 16px;
 }
 .chart svg {
@@ -993,10 +996,10 @@ meter::-webkit-meter-optimum-value {
   flex: 1;
 }
 .scenario-list h2 {
-  font-size: 18px;
+  font-size: 1.25rem;
 }
 .scenario-list p {
-  font-size: 13px;
+  font-size: 0.9375rem;
   color: var(--onesa-muted);
   margin-top: 8px;
 }
@@ -1029,7 +1032,7 @@ meter::-webkit-meter-optimum-value {
 }
 .assistant-answer p {
   margin: 18px 0;
-  font-size: 14px;
+  font-size: 1rem;
 }
 .distribution {
   display: grid;
@@ -1037,7 +1040,7 @@ meter::-webkit-meter-optimum-value {
   align-items: center;
   gap: 20px;
   padding: 16px 0;
-  font-size: 12px;
+  font-size: 0.8125rem;
 }
 .report {
   margin: 36px 0;
@@ -1055,11 +1058,10 @@ meter::-webkit-meter-optimum-value {
 .control-list > div {
   padding: 14px 0;
   border-bottom: 1px solid var(--onesa-divider);
-  font-size: 12px;
+  font-size: 0.8125rem;
 }
 .control-list dt {
   font-weight: 600;
-  text-transform: capitalize;
 }
 .control-list dd {
   margin: 5px 0 0;
@@ -1074,7 +1076,7 @@ meter::-webkit-meter-optimum-value {
   padding-top: 20px;
 }
 .incident p {
-  font-size: 12px;
+  font-size: 0.8125rem;
   margin: 12px 0;
 }
 .incident button {
@@ -1091,10 +1093,10 @@ meter::-webkit-meter-optimum-value {
   flex: 1;
 }
 .service-list h2 {
-  font-size: 16px;
+  font-size: 1.125rem;
 }
 .service-list p {
-  font-size: 12px;
+  font-size: 0.8125rem;
   color: var(--onesa-muted);
   margin-top: 5px;
 }
@@ -1104,7 +1106,7 @@ meter::-webkit-meter-optimum-value {
   align-items: center;
   padding: 15px 0;
   border-bottom: 1px solid var(--onesa-divider);
-  font-size: 12px;
+  font-size: 0.8125rem;
   gap: 10px;
 }
 .two-col h3 {
@@ -1118,7 +1120,7 @@ meter::-webkit-meter-optimum-value {
   justify-content: space-between;
   padding: 24px 0;
   border-top: 1px solid var(--onesa-divider);
-  font-size: 12px;
+  font-size: 0.8125rem;
   letter-spacing: 1px;
   color: var(--onesa-muted);
   margin-top: 44px;
@@ -1134,7 +1136,7 @@ meter::-webkit-meter-optimum-value {
   align-items: center;
   justify-content: space-between;
   gap: 15px;
-  font-size: 13px;
+  font-size: 0.9375rem;
 }
 .error .quiet {
   color: inherit;
@@ -1184,137 +1186,58 @@ dialog > .actions {
   font-size: 30px;
 }
 .initial > span:not(.brand-lockup) {
-  font-size: 12px;
+  font-size: 0.8125rem;
   letter-spacing: 0;
   color: var(--onesa-muted);
   margin-top: 12px;
 }
 .drone-overview {
-  max-width: 75rem;
-  margin-inline: auto;
-  padding: clamp(1.25rem, 4vw, 4rem);
+  padding: 0;
 }
-.drone-overview > header {
-  margin-block-end: 2.5rem;
+.overview-body {
+  padding: clamp(3.5rem, 8vw, 7rem)
+    max(clamp(1.25rem, 5vw, 4.5rem), calc((100% - 84rem) / 2)) 2rem;
 }
-.drone-overview h1 {
-  font-size: clamp(2.25rem, 7vw, 4rem);
-}
-.drone-overview header nav {
+.overview-heading {
   display: flex;
   flex-wrap: wrap;
-  gap: 0.75rem 1.25rem;
+  align-items: end;
+  justify-content: space-between;
+  gap: 0.75rem 3rem;
+  margin-block-end: clamp(1.75rem, 4vw, 3rem);
 }
-/* The public hero shares the sign-in panel's fixed brand band in both schemes. */
-.drone-overview-hero {
-  position: relative;
-  overflow: hidden;
-  padding: clamp(1.5rem, 5vw, 3.5rem);
-  border-radius: calc(var(--onesa-radius) * 2);
-  background: #122d35;
-  color: #edf5f2;
-}
-.drone-overview-hero .wordmark {
-  color: #edf5f2;
-  margin-block-end: clamp(1.5rem, 6vw, 3.5rem);
-}
-.drone-overview-hero .eyebrow {
-  color: #8db3b1;
-}
-.drone-overview-hero h1 {
+.overview-heading h2 {
+  max-width: 14ch;
+  margin: 0;
+  font-size: clamp(2rem, 1.2rem + 2.8vw, 3.5rem);
   line-height: 1.05;
-  letter-spacing: -1px;
+  letter-spacing: -0.035em;
+  text-wrap: balance;
 }
-.drone-overview-hero .hero-copy > p:not(.eyebrow) {
-  margin-block-start: 1rem;
-  font-size: 1.125rem;
-  max-width: 34rem;
-  color: #d3e4e1;
-}
-.drone-overview-hero > :not(.login-orbit) {
-  position: relative;
-  z-index: 1;
-}
-.drone-overview-hero nav {
-  margin-block-start: 1.75rem;
-}
-/* Visual first: a real console screen beside the headline, stacked below the actions on
-   narrow screens so sign-in stays in the first view. */
-.drone-overview-hero {
-  display: grid;
-  gap: clamp(1.75rem, 4vw, 3rem);
-  align-items: center;
-}
-@media (min-width: 60rem) {
-  .drone-overview-hero {
-    grid-template-columns: minmax(0, 0.9fr) minmax(0, 1.1fr);
-  }
-  .drone-overview-hero h1 {
-    font-size: clamp(2.75rem, 4.4vw, 3.75rem);
-  }
+.overview-heading p {
+  max-width: 24rem;
+  margin: 0;
+  font-size: 1.0625rem;
+  color: var(--onesa-muted);
 }
 .hero-shot {
-  margin: 0;
+  margin: 0 0 clamp(1rem, 2vw, 1.5rem);
 }
 .hero-shot img,
-.login-shot img,
 .drone-overview-features img {
   display: block;
   width: 100%;
   height: auto;
 }
-.hero-shot img,
-.login-shot img {
-  border: 1px solid rgb(237 245 242 / 0.22);
-  border-radius: var(--onesa-radius);
-  box-shadow: 0 1.5rem 3.5rem rgb(0 0 0 / 0.35);
+.hero-shot img {
+  border: 1px solid var(--onesa-divider);
+  border-radius: 1.25rem;
+  box-shadow: 0 1.5rem 4rem rgb(8 32 43 / 0.14);
 }
-.hero-shot figcaption {
-  margin-block-start: 0.75rem;
-  font-size: 13px;
-  color: #d3e4e1;
-}
-.drone-overview-hero .login-orbit {
-  font-size: clamp(14rem, 40vw, 26rem);
-  right: -2rem;
-  bottom: -4rem;
-}
-.drone-overview .overview-action {
-  justify-content: center;
-  padding: 0 1.25rem;
-  border: 1px solid #b7d0ce;
-  border-radius: var(--onesa-radius);
-  color: #edf5f2;
-  font-weight: 600;
-  text-decoration: none;
-}
-.drone-overview .overview-action.overview-primary {
-  border-color: #6ad6be;
-  background: #6ad6be;
-  color: #0b1523;
-}
-.drone-overview .overview-action:hover {
-  filter: brightness(1.08);
-}
-.drone-overview-hero :focus-visible {
-  outline-color: #edf5f2;
-}
-.drone-overview > .fine {
+.drone-overview .fine {
   margin-block-start: 1.5rem;
 }
-.drone-overview > .fine a {
-  display: inline;
-  min-height: 0;
-}
-@media (forced-colors: active) {
-  .drone-overview-hero {
-    border: 1px solid CanvasText;
-  }
-  .drone-overview .overview-action {
-    border-color: LinkText;
-  }
-}
-.drone-overview a {
+.overview-body a {
   display: inline-flex;
   align-items: center;
   min-height: 2.75rem;
@@ -1323,8 +1246,8 @@ dialog > .actions {
 }
 .drone-overview-features {
   display: grid;
-  grid-template-columns: repeat(auto-fit, minmax(min(100%, 16rem), 1fr));
-  gap: 1rem;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 28rem), 1fr));
+  gap: clamp(1rem, 2vw, 1.5rem);
   list-style: none;
   padding: 0;
 }
@@ -1333,10 +1256,11 @@ dialog > .actions {
   flex-direction: column;
   align-items: flex-start;
   overflow: hidden;
-  padding: 1rem;
-  border: 1px solid var(--onesa-border);
-  border-radius: var(--onesa-radius);
+  padding: 1.25rem;
+  border: 1px solid var(--onesa-divider);
+  border-radius: 1.25rem;
   background: var(--onesa-surface);
+  font-size: 1rem;
 }
 .drone-overview-features details {
   margin-block-start: auto;
@@ -1344,11 +1268,13 @@ dialog > .actions {
 .drone-overview-features picture {
   display: block;
   align-self: stretch;
-  margin: -1rem -1rem 0.75rem;
-  border-block-end: 1px solid var(--onesa-border);
+  margin: -1.25rem -1.25rem 1.25rem;
+  border-block-end: 1px solid var(--onesa-divider);
 }
 .drone-overview-features h3 {
   margin-block-end: 0.25rem;
+  font-size: 1.25rem;
+  letter-spacing: -0.02em;
 }
 .drone-overview-features summary {
   min-height: 2.75rem;
@@ -1361,65 +1287,55 @@ dialog > .actions {
   grid-template-columns: 1.1fr 1fr;
 }
 .login-visual {
-  background: #122d35;
-  color: #edf5f2;
-  padding: 54px 70px;
+  position: relative;
+  isolation: isolate;
   display: flex;
   flex-direction: column;
-  position: relative;
   overflow: hidden;
+  padding: clamp(2rem, 4vw, 3.5rem);
+  background: #0a1d27;
+  color: #f4faf9;
+}
+.login-art {
+  position: absolute;
+  inset: 0 0 auto;
+  z-index: -2;
+  width: 100%;
+  height: 82%;
+  object-fit: cover;
+  object-position: 50% 30%;
+  mask-image: linear-gradient(#000 62%, transparent);
+}
+.login-visual::before {
+  content: "";
+  position: absolute;
+  inset: 0;
+  z-index: -1;
+  background:
+    linear-gradient(rgb(10 29 39 / 0.8), transparent 32%),
+    linear-gradient(transparent 40%, #0a1d27 80%);
 }
 .login-visual .wordmark {
-  color: #edf5f2;
-  margin-bottom: 100px;
-}
-.login-visual .eyebrow {
-  color: #8db3b1;
+  margin-bottom: auto;
+  color: inherit;
 }
 .login-visual h1 {
-  font-size: clamp(36px, 4vw, 62px);
-  line-height: 1.1;
-  letter-spacing: -2px;
-  z-index: 1;
+  max-width: 12ch;
+  font-size: clamp(2.5rem, 4.4vw, 4.25rem);
+  font-weight: 700;
+  line-height: 1.02;
+  letter-spacing: -0.04em;
 }
-.login-visual > p:not(.eyebrow) {
-  max-width: 420px;
-  margin: 24px 0;
-  font-size: 15px;
-  color: #b7d0ce;
-  z-index: 1;
+.login-visual > p {
+  max-width: 28rem;
+  margin: 1.25rem 0 0;
+  font-size: 1.125rem;
+  color: #d5e3e3;
 }
 .login-visual > small {
-  margin-top: auto;
-  padding-top: 70px;
-  letter-spacing: 1px;
-  color: #8db3b1;
-  z-index: 1;
-}
-.login-orbit {
-  position: absolute;
-  right: -40px;
-  bottom: 20px;
-  font-size: 460px;
-  line-height: 1;
-  color: #2f5c61;
-  transform: rotate(14deg);
-  opacity: 0.4;
-}
-/* Sign-in shows the product beside the form only where there is room for both. */
-.login-shot {
-  display: none;
-}
-@media (min-width: 851px) and (min-height: 761px) {
-  .login-visual .wordmark {
-    margin-bottom: 64px;
-  }
-  .login-shot {
-    display: block;
-    position: relative;
-    z-index: 1;
-    max-width: 28rem;
-  }
+  margin-top: 1.5rem;
+  font-size: 0.875rem;
+  color: #d5e3e3;
 }
 .login-form {
   max-width: 480px;
@@ -1434,7 +1350,7 @@ dialog > .actions {
 .login-form > p:not(.eyebrow) {
   margin: 16px 0 32px;
   color: var(--onesa-muted);
-  font-size: 13px;
+  font-size: 0.9375rem;
 }
 .login-form form button {
   width: 100%;
@@ -1610,7 +1526,7 @@ dialog > .actions {
     gap: 12px;
   }
   .topbar .connection {
-    font-size: 12px;
+    font-size: 0.8125rem;
   }
   .avatar {
     width: 28px;
@@ -1621,34 +1537,34 @@ dialog > .actions {
   }
   .login {
     grid-template-columns: 1fr;
+    grid-template-rows: max-content 1fr;
   }
-  /* Phones: the whole sign-in form, button included, fits a 375x812 or 320x812 first view.
-     Nothing is hidden; the brand panel and form header are tightened instead. */
   .login-visual {
-    padding: 22px 20px 18px;
+    gap: 0;
+    min-height: 13.5rem;
+    padding: 20px;
   }
-  .login-visual .wordmark {
-    margin-bottom: 18px;
+  .login-art {
+    height: 100%;
+    object-position: 50% 24%;
+    mask-image: linear-gradient(#000 45%, rgb(0 0 0 / 0.12));
   }
-  .login-visual .eyebrow {
-    margin-bottom: 8px;
+  .login-visual::before {
+    background: linear-gradient(rgb(10 29 39 / 0.72), rgb(10 29 39 / 0.45) 50%, #0a1d27);
   }
   .login-visual h1 {
-    font-size: clamp(30px, 9vw, 40px);
-    letter-spacing: -1px;
+    max-width: none;
+    font-size: clamp(1.625rem, 7.6vw, 2.25rem);
   }
-  .login-visual > p:not(.eyebrow) {
-    margin: 10px 0 0;
-    font-size: 13px;
+  .login-visual > p {
+    display: none;
   }
   .login-visual > small {
-    padding-top: 12px;
-  }
-  .login-orbit {
-    font-size: 220px;
+    margin-top: 0.5rem;
   }
   .login-form {
-    padding: 24px 20px 32px;
+    align-self: start;
+    padding: 28px 20px 32px;
     max-width: 520px;
   }
   .login-form h2 {
@@ -1657,22 +1573,8 @@ dialog > .actions {
   .login-form > p:not(.eyebrow) {
     margin: 8px 0 20px;
   }
-  .login-shared {
-    grid-template-rows: max-content 1fr;
-  }
   .login-shared .login-visual {
-    padding: 24px 30px;
-  }
-  .login-shared .login-visual .wordmark {
-    margin-bottom: 16px;
-  }
-  .login-shared .login-visual h1 {
-    font-size: 28px;
-  }
-  .login-shared .login-visual > p,
-  .login-shared .login-visual > small,
-  .login-shared .login-orbit {
-    display: none;
+    min-height: 16rem;
   }
   .control-list {
     gap: 0 20px;
@@ -1698,19 +1600,19 @@ dialog > .actions {
   }
   .page-heading > .actions button {
     width: auto;
-    font-size: 13px;
+    font-size: 0.9375rem;
   }
   .simulation-banner {
     align-items: flex-start;
     gap: 10px;
-    font-size: 12px;
+    font-size: 0.8125rem;
     padding: 12px 0;
   }
   .simulation-banner p {
     line-height: 1.5;
   }
   .simulation-banner span {
-    font-size: 12px;
+    font-size: 0.8125rem;
     margin-top: 2px;
   }
   .metrics {
@@ -1722,25 +1624,25 @@ dialog > .actions {
     border: 0;
   }
   .metric p {
-    font-size: 12px;
+    font-size: 0.8125rem;
   }
   .metric strong {
     font-size: 27px;
   }
   .metric small {
-    font-size: 12px;
+    font-size: 0.8125rem;
   }
   .section-heading h2 {
-    font-size: 17px;
+    font-size: 1.1875rem;
   }
   .section-heading button {
-    font-size: 12px;
+    font-size: 0.8125rem;
   }
   .visual-top {
     inset: 14px 12px auto;
   }
   .visual-top > span:last-child {
-    font-size: 12px;
+    font-size: 0.8125rem;
     max-width: 160px;
     overflow: hidden;
   }
@@ -1749,12 +1651,12 @@ dialog > .actions {
     padding: 10px;
   }
   .scene-controls label {
-    font-size: 12px;
+    font-size: 0.8125rem;
   }
   .scene-caption {
     flex-direction: column;
     gap: 3px;
-    font-size: 12px;
+    font-size: 0.8125rem;
   }
   .aircraft-grid {
     grid-template-columns: 1fr;
@@ -1773,10 +1675,10 @@ dialog > .actions {
     overflow: auto;
   }
   .mission-row .badge {
-    font-size: 12px;
+    font-size: 0.8125rem;
   }
   .mission-row strong {
-    font-size: 13px;
+    font-size: 0.9375rem;
   }
   .control-list {
     grid-template-columns: 1fr;
@@ -1793,7 +1695,7 @@ dialog > .actions {
     margin-left: 30px;
   }
   .console-footer {
-    font-size: 12px;
+    font-size: 0.8125rem;
     letter-spacing: 0.5px;
   }
   .assistant {
@@ -1806,10 +1708,10 @@ dialog > .actions {
     gap: 12px;
   }
   .service-list p {
-    font-size: 13px;
+    font-size: 0.9375rem;
   }
   .service-list .badge {
-    font-size: 12px;
+    font-size: 0.8125rem;
   }
   .service-list svg {
     display: none;
@@ -1835,7 +1737,7 @@ dialog > .actions {
     padding: 0 5px;
   }
   .topbar {
-    font-size: 12px;
+    font-size: 0.8125rem;
   }
   .metric strong {
     font-size: 25px;
@@ -1846,7 +1748,7 @@ dialog > .actions {
   margin: 24px 0 0;
   padding: 16px 0;
   border-top: 1px solid var(--onesa-divider);
-  font-size: 13px;
+  font-size: 0.9375rem;
 }
 .mobile-downloads ul {
   display: flex;
@@ -1892,7 +1794,7 @@ dialog > .actions {
   border-left: 3px solid var(--onesa-info);
   background: var(--onesa-info-surface);
   color: var(--onesa-info);
-  font-size: 14px;
+  font-size: 1rem;
   overflow-wrap: anywhere;
 }
 .notice p {
@@ -1935,7 +1837,7 @@ dialog > .actions {
 .lifecycle li {
   display: grid;
   gap: 6px;
-  font-size: 12px;
+  font-size: 0.8125rem;
   line-height: 1.3;
   color: var(--onesa-muted);
   padding-top: 8px;
@@ -1954,7 +1856,7 @@ dialog > .actions {
   font-weight: 700;
 }
 .mission-detail .next-step {
-  font-size: 14px;
+  font-size: 1rem;
   padding: 10px 14px;
   margin-bottom: 14px;
   background: var(--onesa-surface);
@@ -1969,7 +1871,7 @@ dialog > .actions {
   background: var(--onesa-warning-surface);
   color: var(--onesa-text);
   border-radius: var(--onesa-radius);
-  font-size: 14px;
+  font-size: 1rem;
 }
 button.danger {
   background: var(--onesa-error);
@@ -1997,7 +1899,7 @@ button.danger:hover {
 .getting-started > div > p {
   margin-top: 6px;
   color: var(--onesa-muted);
-  font-size: 14px;
+  font-size: 1rem;
 }
 .getting-started ol {
   display: grid;
@@ -2018,11 +1920,11 @@ button.danger:hover {
   justify-self: start;
 }
 .getting-started h3 {
-  font-size: 15px;
+  font-size: 1.0625rem;
 }
 .getting-started li p {
   margin-top: 4px;
-  font-size: 13px;
+  font-size: 0.9375rem;
   color: var(--onesa-muted);
 }
 .step-mark {
@@ -2046,7 +1948,7 @@ button.danger:hover {
 }
 .identity-secondary {
   margin-top: 22px;
-  font-size: 14px;
+  font-size: 1rem;
 }
 .identity-secondary p {
   color: var(--onesa-muted);
@@ -2074,7 +1976,7 @@ button.danger:hover {
   list-style: none;
   padding: 0;
   margin: 16px 0 0;
-  font-size: 13px;
+  font-size: 0.9375rem;
 }
 .site-links a {
   display: inline-flex;
@@ -2088,7 +1990,7 @@ button.danger:hover {
 .console-footer {
   flex-wrap: wrap;
   align-items: center;
-  font-size: 12px;
+  font-size: 0.8125rem;
   letter-spacing: 0;
 }
 .console-footer .site-links ul {
@@ -2119,7 +2021,7 @@ button.danger:hover {
     padding: 18px 16px;
   }
   .console-footer {
-    font-size: 12px;
+    font-size: 0.8125rem;
   }
 }
 @media (forced-colors: active) {

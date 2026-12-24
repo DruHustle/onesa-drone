@@ -1,6 +1,6 @@
 import MobileDownloads from "./MobileDownloads";
 import SiteFooter from "./SiteFooter";
-import BrandLockup from "./BrandLockup";
+import Opening from "./Opening";
 import ProductShot, { type ProductShotName } from "./ProductShot";
 import { featureViews } from "./productEntry";
 
@@ -52,33 +52,19 @@ export const droneRegistration =
 export default function ProductOverview() {
   return (
     <main className="drone-overview">
-      <header className="drone-overview-hero">
-        <div className="hero-copy">
-          <span className="wordmark">
-            <BrandLockup />
-          </span>
-          <p className="eyebrow">AERIAL LOGISTICS · SIMULATION ONLY</p>
-          <h1>Where deliveries learn to fly.</h1>
-          <p>Plan, rehearse and replay every delivery.</p>
-          <nav aria-label="Onesa Drone account">
-            <a className="overview-action overview-primary" href="/console">Sign in</a>
-            <a className="overview-action" href={droneRegistration + "&audience=user"}>Create an Onesa account</a>
-          </nav>
+      <Opening registration={droneRegistration + "&audience=user"} />
+      <div className="overview-body">
+      <section aria-labelledby="drone-features">
+        <div className="overview-heading">
+          <h2 id="drone-features">From first plan to final landing</h2>
+          <p>Real screens from the console, filled with synthetic data.</p>
         </div>
         <figure className="hero-shot">
           <ProductShot
             name="hero"
-            eager
             alt="Onesa Drone dashboard on synthetic data: one virtual flight in progress above the illustrative 3D campus."
           />
-          <figcaption>Flight, routes and telemetry in this product are simulated.</figcaption>
         </figure>
-        <div className="login-orbit" aria-hidden="true">
-          ✧
-        </div>
-      </header>
-      <section aria-labelledby="drone-features">
-        <h2 id="drone-features">From first plan to final landing</h2>
         <ul className="drone-overview-features">
           {features.map(feature => (
             <li key={feature.id}>
@@ -100,6 +86,7 @@ export default function ProductOverview() {
         authorize physical flight.
       </p>
       <SiteFooter />
+      </div>
     </main>
   );
 }
