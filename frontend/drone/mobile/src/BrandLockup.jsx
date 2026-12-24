@@ -17,7 +17,7 @@ export default function BrandLockup({ colors, size = 26 }) {
           stroke="#FFFFFF" strokeWidth="4" strokeLinejoin="round" />
       </Svg>
       <Text accessibilityElementsHidden importantForAccessibility="no-hide-descendants"
-        maxFontSizeMultiplier={1.6} numberOfLines={1}>
+        maxFontSizeMultiplier={1.25} numberOfLines={1}>
         <Text style={{ color: colors.text, fontSize: size, fontWeight: "800", letterSpacing: -0.03 * size }}>onesa</Text>
         <Text style={{ color: colors.brandSoft, fontSize: Math.max(12, size * 0.43), fontWeight: "400" }}>{"  "}drone</Text>
       </Text>

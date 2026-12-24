@@ -318,7 +318,7 @@ function Screen({account, colors, openAccount}) {
       {TABS.map(next=><Pressable key={next} testID={"planner-tab-"+next} accessibilityRole="tab"
         accessibilityState={{selected:next===tab}} onPress={()=>switchTab(next)} style={styles.tab}>
         <TabIcon name={next} color={next===tab?colors.brand:colors.muted}/>
-        <Text style={[styles.tabText,{color:next===tab?colors.brand:colors.muted}]}>{next}</Text>
+        <Text numberOfLines={1} maxFontSizeMultiplier={1.3} style={[styles.tabText,{color:next===tab?colors.brand:colors.muted}]}>{next}</Text>
       </Pressable>)}
     </SafeAreaView>
   </SafeAreaView>;
