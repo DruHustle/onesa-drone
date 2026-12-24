@@ -1,4 +1,4 @@
-/* Onesa opening view, version 2: full-bleed artwork, one headline, one main action.
+/* Onesa opening view, version 3: full-bleed artwork, one headline, one main action.
  * The same file ships in every Onesa web product; a product only sets the four colours.
  * The artwork carries its own dark fade, and --opening-ink repeats under the copy, so text
  * stays above 4.5:1 in both colour schemes and while the image is still loading. */
@@ -183,4 +183,44 @@
 @media (forced-colors: active) {
   .opening-art { display: none; }
   .opening .opening-primary { border-color: LinkText; }
+}
+/* Shades that follow the words. They are sized in the text's own units, so contrast holds on
+ * small phones, tablets, short landscape windows and at 200% text, whatever the artwork shows. */
+.opening { --opening-size: clamp(2.75rem, 1.3rem + 5.2vw, 5.75rem); }
+.opening .opening-bar,
+.opening .opening-copy { position: relative; }
+.opening .opening-bar::before,
+.opening .opening-copy::before { content: ""; position: absolute; z-index: -1; pointer-events: none; animation: none; }
+.opening .opening-bar::before {
+  inset: 0 0 -7rem;
+  background: linear-gradient(color-mix(in srgb, var(--opening-ink) 84%, transparent), color-mix(in srgb, var(--opening-ink) 66%, transparent) 38%, color-mix(in srgb, var(--opening-ink) 24%, transparent) 70%, transparent);
+}
+.opening .opening-copy::before {
+  inset: -9rem auto -6rem 0;
+  width: min(100%, max(calc(var(--opening-gutter) + var(--opening-size) * 10), calc(var(--opening-gutter) + 38rem)));
+  background: linear-gradient(90deg, color-mix(in srgb, var(--opening-ink) 64%, transparent) 62%, transparent);
+  -webkit-mask-image: linear-gradient(transparent, #000 9rem, #000 calc(100% - 6rem), transparent);
+  mask-image: linear-gradient(transparent, #000 9rem, #000 calc(100% - 6rem), transparent);
+}
+.opening::before { background: linear-gradient(90deg, color-mix(in srgb, var(--opening-ink) 84%, transparent), color-mix(in srgb, var(--opening-ink) 58%, transparent) 34%, transparent 64%); }
+@media (max-width: 63.99rem) { .opening { min-height: 100svh; } }
+@media (max-width: 47.99rem) {
+  .opening-art::after { background: linear-gradient(transparent 52%, var(--opening-ink) 96%); }
+  .opening .opening-bar::before {
+    inset: 0 0 -1.75rem;
+    background: linear-gradient(color-mix(in srgb, var(--opening-ink) 88%, transparent), color-mix(in srgb, var(--opening-ink) 76%, transparent) 60%, transparent);
+  }
+  .opening .opening-copy::before {
+    inset: -3.5rem 0 0;
+    width: auto;
+    background: linear-gradient(transparent, color-mix(in srgb, var(--opening-ink) 68%, transparent) 3.5rem, color-mix(in srgb, var(--opening-ink) 88%, transparent) 9rem);
+    -webkit-mask-image: none;
+    mask-image: none;
+  }
+}
+@media (max-height: 30rem) and (min-width: 30rem) {
+  .opening .opening-copy::before { inset: -1.5rem 0 -1rem; width: auto; background: color-mix(in srgb, var(--opening-ink) 70%, transparent); -webkit-mask-image: linear-gradient(transparent, #000 1.5rem); mask-image: linear-gradient(transparent, #000 1.5rem); }
+}
+@media (forced-colors: active) {
+  .opening .opening-bar::before, .opening .opening-copy::before { display: none; }
 }
