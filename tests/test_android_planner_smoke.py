@@ -104,5 +104,28 @@ class OfflineGateTests(unittest.TestCase):
         self.assertLess(airplane, verified)
 
 
+class TapTests(unittest.TestCase):
+    def test_tap_waits_until_the_button_around_a_label_is_enabled(self):
+        def screen(enabled):
+            return (f'<hierarchy><node package="{smoke.APP_ID}" bounds="[0,0][100,40]" enabled="{enabled}">'
+                    f'<node package="{smoke.APP_ID}" text="Plan" bounds="[20,10][80,30]" enabled="true"/>'
+                    '</node></hierarchy>')
+
+        clock = Clock()
+        taps = []
+
+        def shell(*args, **_):
+            if args[0] == "input":
+                taps.append((args, clock.now))
+            return "dumped"
+
+        with patch.object(smoke, "shell", side_effect=shell), \
+                patch.object(smoke, "adb", side_effect=[screen("false"), screen("false"), screen("true")]), \
+                patch.object(smoke.time, "monotonic", clock.monotonic), \
+                patch.object(smoke.time, "sleep", clock.sleep):
+            smoke.tap("Plan")
+        self.assertEqual(taps, [(("input", "tap", "50", "20"), 0.8)])
+
+
 if __name__ == "__main__":
     unittest.main()

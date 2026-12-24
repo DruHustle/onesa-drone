@@ -294,7 +294,7 @@ final class AccountTests: XCTestCase {
         let signIn = app.buttons["Sign in with Onesa"]
         observed("sign-in-enabled", signIn.exists && signIn.isEnabled)
         observed("sign-in-disabled", signIn.exists && !signIn.isEnabled)
-        observed("contacting-visible", app.staticTexts["Contacting Onesa…"].exists)
+        observed("contacting-visible", app.buttons["Contacting Onesa…"].exists)
         observed("service-unavailable-visible", app.staticTexts["Drone account service is unavailable. Try again when connected."].exists)
         observed("session-rejected-visible", app.staticTexts["Your Onesa session or workspace access has changed. Sign in again."].exists)
         observed("cancelled-visible", app.staticTexts["Sign-in was cancelled. You can start again."].exists)
@@ -808,15 +808,15 @@ final class AccountTests: XCTestCase {
         scenario = role + (warm ? ":warm" : ":cold")
         checkpoint("start")
         let address = role + "@example.test"
-        let accountHeading = app.staticTexts["Onesa account"]
+        let accountHeading = app.staticTexts["Where deliveries learn to fly."]
         let signInButton = app.buttons["Sign in with Onesa"]
         app.launch()
         if warm {
             XCTAssertTrue(waitFor({ app.staticTexts["Your Onesa session or workspace access has changed. Sign in again."].exists }, seconds: 45), "Expired product session requires real sign-in")
         } else {
-            let account = app.buttons["Onesa account"]
-            // A cold launch can already show the signed-out account screen.
-            // Require a real, actionable entry on either product screen.
+            let account = app.buttons["Sign in to Onesa"]
+            // A signed-out launch shows the opening. The device planner offers
+            // the same entry. Require a real, actionable one on either screen.
             func onAccount() -> Bool {
                 accountHeading.exists && signInButton.exists && signInButton.isEnabled && signInButton.isHittable
             }
@@ -868,7 +868,7 @@ final class AccountTests: XCTestCase {
         _ = try XCTUnwrap(observed == previous + 1 ? true : nil, "Exactly one real native sign-in request")
         if warm {
             let reuse = "Continue as " + address
-            let returned = app.buttons["Open my field planner"]
+            let returned = app.buttons["Account, " + address]
             // Portal may return straight to the app with a code. Then only the
             // product needs inspecting; never query the closing sheet's WebKit tree.
             var silentlyReused = false
@@ -904,17 +904,22 @@ final class AccountTests: XCTestCase {
                               "Exactly one native exchange follows cold sign-in")
             checkpoint("exchange-observed")
         }
-        let identity = app.staticTexts.matching(NSPredicate(format: "label CONTAINS %@", address)).firstMatch
-        let returned = waitFor({ identity.exists }, seconds: 45)
+        // A confirmed account opens its own planner. The account page behind it
+        // states who signed in and what they may do.
+        let privatePlanner = app.buttons["Account, " + address]
+        let identity = app.staticTexts[address]
+        let returned = waitFor({ privatePlanner.exists }, seconds: 45)
         if !returned { browserFailureState() }
-        _ = try XCTUnwrap(returned ? identity : nil, "OS callback returned the requested account")
+        _ = try XCTUnwrap(returned ? privatePlanner : nil, "OS callback returned the requested account")
         checkpoint("identity-returned")
         let assigned = role == "admin" ? "Onesa administrator" : "Fixture workspace · operator"
-        XCTAssertTrue(app.staticTexts[assigned].exists, "Expected account authority")
+        // The planner can render while the native callback sheet is still dismissing.
+        let canOpenAccount = waitFor({ app.state == .runningForeground && privatePlanner.exists && privatePlanner.isHittable })
+        if !canOpenAccount { browserFailureState() }
+        try XCTUnwrap(canOpenAccount ? privatePlanner : nil, "Signed-in account is ready to open").tap()
+        XCTAssertTrue(waitFor({ identity.exists && app.staticTexts[assigned].exists }, seconds: 15), "Expected account authority")
         // Establish the private planner and its identity before destroying the process.
-        // The profile header can render while the native callback sheet is still dismissing.
         let openPlanner = app.buttons["Open my field planner"]
-        let privatePlanner = app.buttons[address]
         let canOpenPlanner = waitFor({ openPlanner.exists && openPlanner.isEnabled && openPlanner.isHittable })
         if !canOpenPlanner { browserFailureState() }
         try XCTUnwrap(canOpenPlanner ? openPlanner : nil, "Authenticated planner is ready to open").tap()
@@ -925,7 +930,7 @@ final class AccountTests: XCTestCase {
         app.terminate()
         _ = try XCTUnwrap(app.wait(for: .notRunning, timeout: 15) ? true : nil, "Original planner process stopped")
         app.launch()
-        let restored = app.buttons[address]
+        let restored = app.buttons["Account, " + address]
         let reconnect = app.staticTexts["Reconnect to verify your Onesa account, or sign out to use the device planner."]
         let checkConnection = app.buttons["Check connection"]
         var checkedConnection = false

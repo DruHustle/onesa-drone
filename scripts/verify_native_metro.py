@@ -60,8 +60,8 @@ def inspect_bundle(body, *, profile='account'):
         required.append('expectedLoopbackOrigin')
     else:
         metadata['plannerScreen'] = all(label in source for label in (
-            'Drone Mission Control', 'Save encrypted draft',
-            'Physical launch and remote commands disabled',
+            'Where deliveries learn to fly.', 'Save encrypted draft',
+            'Physical launch and remote commands are disabled',
         ))
         required.append('plannerScreen')
     if not all(metadata[key] for key in required):

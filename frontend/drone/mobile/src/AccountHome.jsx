@@ -5,6 +5,8 @@ import { SafeAreaView } from "react-native-safe-area-context";
 import * as SecureStore from "expo-secure-store";
 import * as WebBrowser from "expo-web-browser";
 import { Body, Button, Panel, styles } from "./field-ui.jsx";
+import BrandLockup from "./BrandLockup.jsx";
+import Opening, { OpeningButton, OpeningLink } from "./Opening.jsx";
 import {
   SESSION_KEY, accountNotice, createAccountRefresh, requestAccount, saveSession, signIn, verifyAccount,
 } from "./mobile-account.mjs";
@@ -12,10 +14,17 @@ import {
 const reconnectNotice =
   "Reconnect to verify your Onesa account, or sign out to use the device planner.";
 
+const openingTheme = {
+  ink: "#0A1D27", accent: "#6CE4C4", onAccent: "#04231C", text: "#F4FAF9", soft: "#D5E3E3",
+};
+const lockupColors = { text: "#F4FAF9", brandSoft: "#A8E6D6" };
+
 export default function AccountHome({ colors, children }) {
   const [account, setAccount] = useState(null);
   const [initialized, setInitialized] = useState(false);
-  const [opened, setOpened] = useState(false);
+  // The app opens on the welcome screen until a signed-in account is confirmed.
+  const [opened, setOpened] = useState(true);
+  const signedIn = useRef(false);
   const [locked, setLocked] = useState(true);
   const [working, setWorking] = useState(false);
   const [notice, setNotice] = useState("");
@@ -33,6 +42,9 @@ export default function AccountHome({ colors, children }) {
       if (profile && !/^[a-f0-9]{64}$/.test(profile.storage_scope))
         throw Error("Invalid account response.");
       setAccount(profile);
+      // A newly confirmed account goes straight to its planner; later checks never move the user.
+      if (profile && !signedIn.current) setOpened(false);
+      signedIn.current = !!profile;
       setNotice((previous) => previous === reconnectNotice ? "" : previous);
       setInitialized(true);
       setLocked(false);
@@ -44,6 +56,7 @@ export default function AccountHome({ colors, children }) {
       if (error.status === 401 || error.status === 403) {
         await SecureStore.deleteItemAsync(SESSION_KEY);
         if (attempt !== revision.current) return;
+        signedIn.current = false;
         setLocked(false);
         setAccount(null);
         setInitialized(true);
@@ -97,6 +110,7 @@ export default function AccountHome({ colors, children }) {
     setLocked(true);
     const session = await SecureStore.getItemAsync(SESSION_KEY);
     await SecureStore.deleteItemAsync(SESSION_KEY);
+    signedIn.current = false;
     setAccount(null);
     setInitialized(true);
     setLocked(false);
@@ -130,138 +144,104 @@ export default function AccountHome({ colors, children }) {
           {children(account, () => setOpened(true))}
         </View>
       )}
-      {showAccount && (
+      {showAccount && !account && (
+        <Opening
+          art={require("../assets/opening.jpg")}
+          theme={openingTheme}
+          lockup={<BrandLockup colors={lockupColors} size={30} />}
+          title={"Where deliveries learn to fly."}
+          lead="Plan a route, rehearse it, and keep every note in one place."
+          note="Simulation only. No aircraft is connected or controlled."
+          links={
+            <>
+              <OpeningLink theme={openingTheme} disabled={working || locked}
+                onPress={() => act(() => registerWithOnesa(WebBrowser.openAuthSessionAsync, Platform.OS, "admin", login))}>
+                Request administrator access
+              </OpeningLink>
+              <OpeningLink theme={openingTheme} disabled={working}
+                onPress={() => act(() => Linking.openURL("https://portal.onesa.eu/account/security"))}>
+                Recover account
+              </OpeningLink>
+              <OpeningLink theme={openingTheme} onPress={() => act(() => Linking.openURL("https://portal.onesa.eu/account/delete"))}>
+                Delete account
+              </OpeningLink>
+              <OpeningLink theme={openingTheme} onPress={() => act(() => Linking.openURL("https://onesa.eu/en/privacy"))}>
+                Privacy
+              </OpeningLink>
+            </>
+          }
+        >
+          {!!notice && (
+            <Text accessibilityLiveRegion="polite" style={[styles.openingNotice, { color: openingTheme.text }]}>
+              {notice}
+            </Text>
+          )}
+          {locked && !!notice ? (
+            <>
+              <OpeningButton theme={openingTheme} disabled={working} busy={working} onPress={() => act(refresh)}>
+                {working ? "Checking…" : "Check connection"}
+              </OpeningButton>
+              <OpeningButton theme={openingTheme} kind="secondary" disabled={working} onPress={() => act(logout)}>
+                Sign out of Onesa
+              </OpeningButton>
+            </>
+          ) : (
+            <>
+              <OpeningButton theme={openingTheme} disabled={working || locked} busy={working} onPress={() => act(login)}>
+                {working ? "Contacting Onesa…" : "Sign in with Onesa"}
+              </OpeningButton>
+              <OpeningButton theme={openingTheme} kind="secondary" disabled={working || locked}
+                onPress={() => act(() => registerWithOnesa(WebBrowser.openAuthSessionAsync, Platform.OS, "user", login))}>
+                Create an Onesa account
+              </OpeningButton>
+              <OpeningButton theme={openingTheme} kind="secondary" disabled={working || locked} onPress={() => { setNotice(""); setOpened(false); }}>
+                Plan on this device
+              </OpeningButton>
+            </>
+          )}
+        </Opening>
+      )}
+      {showAccount && !!account && (
         <SafeAreaView style={[styles.root, { backgroundColor: colors.canvas }]}>
-          <ScrollView contentContainerStyle={styles.content}>
-            <Text
-              accessibilityRole="header"
-              style={[styles.title, { color: colors.text }]}
-            >
-              Onesa account
+          <ScrollView contentContainerStyle={[styles.content, { paddingTop: 20 }]}>
+            <BrandLockup colors={colors} />
+            <Text accessibilityRole="header" style={[styles.title, { color: colors.text }]}>
+              Your account
             </Text>
             <Panel colors={colors}>
-              {account && !locked ? (
-                <>
-                  <Body colors={colors}>
-                    {account.name} · {account.email}
-                  </Body>
-                  {account.global_admin && (
-                    <Body colors={colors}>Onesa administrator</Body>
-                  )}
-                  {account.workspaces.map((w) => (
-                    <Body key={w.id} colors={colors}>
-                      {w.name} · {w.role}
-                    </Body>
-                  ))}
-                  {!account.workspaces.length && (
-                    <Body colors={colors}>
-                      Ask an administrator for a Drone workspace.
-                    </Body>
-                  )}
-                  <Button
-                    colors={colors}
-                    disabled={working}
-                    onPress={() => setOpened(false)}
-                  >
-                    Open my field planner
-                  </Button>
-                </>
-              ) : (
-                <>
-                  <Body colors={colors}>
-                    Use your Onesa account for your private field
-                    planner and Drone workspaces.
-                  </Body>
-                  <Button
-                    colors={colors}
-                    disabled={working || locked}
-                    onPress={() => act(login)}
-                  >
-                    Sign in with Onesa
-                  </Button>
-                  <Button colors={colors} secondary disabled={working || locked}
-                    onPress={() => act(() => registerWithOnesa(WebBrowser.openAuthSessionAsync, Platform.OS, "user", login))}>
-                    Create an Onesa account
-                  </Button>
-                  <Button colors={colors} secondary disabled={working || locked}
-                    onPress={() => act(() => registerWithOnesa(WebBrowser.openAuthSessionAsync, Platform.OS, "admin", login))}>
-                    Request administrator access
-                  </Button>
-                  {!locked && (
-                    <Button
-                      colors={colors}
-                      secondary
-                      disabled={working}
-                      onPress={() =>
-                        act(() =>
-                          Linking.openURL(
-                            "https://portal.onesa.eu/account/security",
-                          ),
-                        )
-                      }
-                    >
-                      Recover my Onesa account
-                    </Button>
-                  )}
-                  {locked && (
-                    <Button
-                      colors={colors}
-                      disabled={working}
-                      onPress={() => act(refresh)}
-                    >
-                      Check connection
-                    </Button>
-                  )}
-                  {!locked && (
-                    <Button
-                      colors={colors}
-                      secondary
-                      disabled={working}
-                      onPress={() => setOpened(false)}
-                    >
-                      Open device-only planner
-                    </Button>
-                  )}
-                </>
+              <View style={{ gap: 2 }}>
+                <Text style={[styles.h3, { color: colors.text }]}>{account.name}</Text>
+                <Body colors={colors} muted>{account.email}</Body>
+                {account.global_admin && <Body colors={colors} muted>Onesa administrator</Body>}
+              </View>
+              {account.workspaces.map((w) => (
+                <View key={w.id} style={[styles.row, styles.item, { borderColor: colors.border }]}>
+                  <Body colors={colors} style={styles.grow}>{w.name} · {w.role}</Body>
+                </View>
+              ))}
+              {!account.workspaces.length && (
+                <Body colors={colors}>Ask an administrator for a Drone workspace.</Body>
               )}
-              {(account || locked) && (
-                <Button
-                  colors={colors}
-                  secondary
-                  disabled={working}
-                  onPress={() => act(logout)}
-                >
-                  Sign out of Onesa
+              {!!notice && (
+                <Text accessibilityLiveRegion="polite" style={[styles.body, { color: colors.text }]}>{notice}</Text>
+              )}
+              {locked ? (
+                <Button colors={colors} disabled={working} onPress={() => act(refresh)}>
+                  {working ? "Checking…" : "Check connection"}
+                </Button>
+              ) : (
+                <Button colors={colors} disabled={working} onPress={() => setOpened(false)}>
+                  Open my field planner
                 </Button>
               )}
-              {working && <Body colors={colors}>Contacting Onesa…</Body>}
-              {!!notice && (
-                <Text
-                  accessibilityLiveRegion="polite"
-                  style={[styles.body, { color: colors.text }]}
-                >
-                  {notice}
-                </Text>
-              )}
+              <Button colors={colors} secondary disabled={working} onPress={() => act(logout)}>
+                Sign out of Onesa
+              </Button>
             </Panel>
-            <Button
-              colors={colors}
-              secondary
-              onPress={() =>
-                act(() =>
-                  Linking.openURL("https://portal.onesa.eu/account/delete"),
-                )
-              }
-            >
+            <Button colors={colors} secondary onPress={() => act(() => Linking.openURL("https://portal.onesa.eu/account/delete"))}>
               Request account deletion
             </Button>
-            <Button
-              colors={colors}
-              secondary
-              onPress={() =>
-                act(() => Linking.openURL("https://onesa.eu/en/privacy"))
-              }
-            >
+            <Button colors={colors} secondary onPress={() => act(() => Linking.openURL("https://onesa.eu/en/privacy"))}>
               Privacy notice
             </Button>
           </ScrollView>

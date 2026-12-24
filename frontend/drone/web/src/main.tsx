@@ -42,6 +42,7 @@ import {
 } from "./consoleText";
 import SiteFooter from "./SiteFooter";
 import BrandLockup from "./BrandLockup";
+import { openingAlt } from "./Opening";
 import ProductShot from "./ProductShot";
 import type {
   Aircraft,
@@ -54,6 +55,7 @@ import type {
   DispatchPreview,
 } from "./types";
 import "./onesa-foundation.css";
+import "./opening.css";
 import "./style.css";
 const DroneScene = lazy(() => import("./DroneScene"));
 const groups = [
@@ -73,6 +75,23 @@ const groups = [
 ];
 const terminal: readonly string[] = terminalStates;
 const human = (s: string) => s.replaceAll("_", " ");
+const sentence = (s: string) => {
+  const text = human(s).replaceAll("-", " ");
+  return text.charAt(0).toUpperCase() + text.slice(1);
+};
+// Security boundaries arrive as setting names; say what each one is in plain words.
+const boundaryNames: Record<string, string> = {
+  simulation_only: "Simulation only",
+  physical_adapter: "Physical aircraft link",
+  authentication: "Sign-in",
+  csrf: "Request forgery protection",
+  tenant_isolation: "Workspace separation",
+  transport: "Encrypted connection",
+  audit: "Audit journal",
+  ai_tools: "AI assistant",
+};
+const boundaryValue = (value: unknown) =>
+  value === true ? "On" : value === false ? "Off" : String(value);
 // One outline glyph per page, so a page is recognisable in the collapsed list.
 const iconPaths: Record<string, string> = {
   Dashboard: "M4 4h6v7H4zM14 4h6v4h-6zM14 12h6v8h-6zM4 15h6v5H4z",
@@ -120,7 +139,7 @@ function Badge({ state }: { state: string }) {
     <span
       className={`badge ${["aborted", "paused", "decommissioned", "degraded"].includes(state) ? "warn" : ["completed", "available", "healthy"].includes(state) ? "good" : ""}`}
     >
-      <span aria-hidden="true">●</span> {human(state)}
+      <span aria-hidden="true">●</span> {sentence(state)}
     </span>
   );
 }
@@ -622,25 +641,24 @@ function App() {
     return (
       <div className={sharedAccount ? "login login-shared" : "login"}>
         <div className="login-visual">
+          <img
+            className="login-art"
+            src="/opening/drone-portrait.webp"
+            alt={openingAlt}
+            width={1080}
+            height={1350}
+            decoding="async"
+          />
           <span className="wordmark">
             <BrandLockup />
           </span>
-          <p className="eyebrow">AERIAL LOGISTICS · SIMULATION ONLY</p>
           <h1>
             Intelligent delivery.
             <br />
             Beyond roads.
           </h1>
           <p>Chart it, rehearse it, learn from it.</p>
-          <ProductShot
-            name="hero"
-            className="login-shot"
-            alt="Onesa Drone dashboard on synthetic data: one virtual flight in progress above the illustrative 3D campus."
-          />
-          <div className="login-orbit" aria-hidden="true">
-            ✧
-          </div>
-          <small>UNDER DEVELOPMENT · SIMULATION ONLY</small>
+          <small>Under development. Simulation only.</small>
         </div>
         <main className="login-form">
           <p className="eyebrow">MISSION OPERATIONS</p>
@@ -2254,8 +2272,8 @@ function App() {
               <dl className="control-list">
                 {Object.entries(extra.controls).map(([name, value]) => (
                   <div key={name}>
-                    <dt>{human(name)}</dt>
-                    <dd>{String(value)}</dd>
+                    <dt>{boundaryNames[name] ?? human(name)}</dt>
+                    <dd>{boundaryValue(value)}</dd>
                   </div>
                 ))}
               </dl>

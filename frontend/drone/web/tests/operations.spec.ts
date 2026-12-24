@@ -99,7 +99,7 @@ test("real delivery, telemetry, replay, assistant and tracking", async ({
     ),
     contentType: "application/json",
   });
-  await expect(page.locator(".mission-detail .badge")).toHaveText(/completed/, {
+  await expect(page.locator(".mission-detail .badge")).toHaveText(/Completed/, {
     timeout: 65000,
   });
   await page.getByRole("button", { name: "Play recorded telemetry" }).click();
@@ -115,8 +115,8 @@ test("real delivery, telemetry, replay, assistant and tracking", async ({
     .click();
   await expect(page.locator(".visual-top")).toContainText("STATIC 3D MODEL");
   await expect(page.locator(".visual-top")).toContainText("NO LIVE CAMERA OR GPS");
-  await expect(page.locator(".visual-top .badge")).toHaveText(/available/);
-  await expect(page.locator(".visual-top")).not.toContainText("replay");
+  await expect(page.locator(".visual-top .badge")).toHaveText(/Available/);
+  await expect(page.locator(".visual-top")).not.toContainText(/replay/i);
   const track = await context.newPage();
   await track.goto(link);
   await expect(
@@ -188,11 +188,11 @@ test("fleet maintenance, delivery cancellation and abort, incident resolution an
   await expect(page.getByRole("group", { name: /Cancel “Cancelled review parcel”/ })).toBeVisible();
   await button("Keep mission").click();
   // Rescheduling invalidated the plan, so the kept mission is back at requested.
-  await expect(page.locator(".mission-detail .badge")).toHaveText(/requested/);
+  await expect(page.locator(".mission-detail .badge")).toHaveText(/Requested/);
   await expect(page.getByRole("group", { name: /Cancel “Cancelled review parcel”/ })).toHaveCount(0);
   await button("Cancel mission").click();
   await button("Yes, cancel mission").click();
-  await expect(page.locator(".mission-detail .badge")).toHaveText(/cancelled/);
+  await expect(page.locator(".mission-detail .badge")).toHaveText(/Cancelled/);
   await expect(page.locator(".next-step")).toHaveText(
     "Cancelled. Create a new delivery to try again.",
   );
@@ -208,7 +208,7 @@ test("fleet maintenance, delivery cancellation and abort, incident resolution an
   // Takeoff advances independently of the browser. Review the sustained
   // outbound phase before issuing the command; a click against the previous
   // revision is correctly rejected and must never count as an abort.
-  await expect(page.locator(".mission-detail .badge")).toHaveText(/outbound/);
+  await expect(page.locator(".mission-detail .badge")).toHaveText(/Outbound/);
   const abortResponse = page.waitForResponse(
     (response) =>
       response.request().method() === "POST" &&
@@ -226,7 +226,7 @@ test("fleet maintenance, delivery cancellation and abort, incident resolution an
   await expect(page.locator(".command-feedback")).toContainText(
     "Done: Abort to virtual home · Aborted review parcel",
   );
-  await expect(page.locator(".mission-detail .badge")).toHaveText(/aborted/, {
+  await expect(page.locator(".mission-detail .badge")).toHaveText(/Aborted/, {
     timeout: 45000,
   });
 
@@ -242,10 +242,10 @@ test("fleet maintenance, delivery cancellation and abort, incident resolution an
     .getByRole("article")
     .filter({ hasText: "Synthetic inspection alert" });
   await incident.getByRole("button", { name: "Resolve" }).click();
-  await expect(incident).toContainText("resolved");
+  await expect(incident).toContainText("Resolved");
   await page.reload();
   await button("Cybersecurity").click();
-  await expect(incident).toContainText("resolved");
+  await expect(incident).toContainText("Resolved");
   await button("Analytics").click();
   const downloadEvent = page.waitForEvent("download");
   await button("Download report").click();

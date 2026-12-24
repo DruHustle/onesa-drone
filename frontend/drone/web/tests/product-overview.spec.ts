@@ -34,7 +34,7 @@ test("the public overview leads with sign-in and stays accessible on a phone", a
   expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
   // Visual first: every product screen is described, sized and actually loads.
   const shots = page.locator("main img");
-  await expect(shots).toHaveCount(5);
+  await expect(shots).toHaveCount(6);
   for (const shot of await shots.all()) {
     await shot.scrollIntoViewIfNeeded();
     await expect(shot).toHaveAttribute("alt", /simulat|synthetic|illustrative/i);
@@ -60,7 +60,7 @@ for (const [width, height] of [[375, 812], [320, 812]] as const) {
       const button = await page.getByRole("button", { name: /^Sign in/ }).boundingBox();
       expect(button!.y + button!.height).toBeLessThanOrEqual(height);
       // Nothing is hidden to make it fit: the honesty line stays on screen.
-      await expect(page.getByText("UNDER DEVELOPMENT · SIMULATION ONLY")).toBeInViewport();
+      await expect(page.getByText("Under development. Simulation only.")).toBeInViewport();
       expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
     }
   });
