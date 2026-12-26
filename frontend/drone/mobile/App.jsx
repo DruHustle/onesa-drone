@@ -1,6 +1,6 @@
 import React, { useEffect, useMemo, useState } from "react";
 import {
-  Alert, Platform, Pressable, ScrollView, StatusBar,
+  Alert, KeyboardAvoidingView, Platform, Pressable, ScrollView, StatusBar,
   Text, View, useColorScheme,
 } from "react-native";
 import { SafeAreaProvider, SafeAreaView } from "react-native-safe-area-context";
@@ -161,8 +161,11 @@ function Screen({account, colors, openAccount}) {
           </Pressable>
         : <Body colors={colors} small>Bench edition · Device-only records</Body>}
     </View>
+    {/* Android draws the keyboard over the page, so the page area gives way; on iPhone the ScrollView
+        makes room itself. The tab rail stays outside: it remains at the bottom, behind the keyboard. */}
+    <KeyboardAvoidingView style={styles.scroll} behavior="padding" enabled={Platform.OS==="android"}>
     <ScrollView style={styles.scroll} contentContainerStyle={styles.content}
-      keyboardShouldPersistTaps="handled" keyboardDismissMode="on-drag">
+      automaticallyAdjustKeyboardInsets keyboardShouldPersistTaps="handled" keyboardDismissMode="on-drag">
       <View style={{paddingTop:15,gap:5}}>
         <Text accessibilityRole="header" style={[styles.title,{color:colors.text}]}>{title}</Text>
         <Body colors={colors} muted small>Simulation only. Physical launch and remote commands are disabled.</Body>
@@ -314,6 +317,7 @@ function Screen({account, colors, openAccount}) {
       </>}
       <BenchPanel store={store} visible={tab==="Aircraft"} colors={colors}/>
     </ScrollView>
+    </KeyboardAvoidingView>
     <SafeAreaView edges={["bottom","left","right"]} style={[styles.tabRail,{borderColor:colors.border,backgroundColor:colors.surface}]}>
       {TABS.map(next=><Pressable key={next} testID={"planner-tab-"+next} accessibilityRole="tab"
         accessibilityState={{selected:next===tab}} onPress={()=>switchTab(next)} style={styles.tab}>
