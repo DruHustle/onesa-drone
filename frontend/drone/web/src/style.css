@@ -2127,6 +2127,10 @@ button.danger:hover {
 .app-demo {
   --demo-bar: 48px;
 }
+/* Keep a control that receives focus clear of the bar, focus ring included. */
+html:has(.app-demo) {
+  scroll-padding-top: 56px;
+}
 .demo-bar {
   position: sticky;
   top: 0;

@@ -6,7 +6,7 @@ import { flightStates } from "./missionFlow.ts";
 const defaultReserve = 25;
 const warningMargin = 5;
 
-/** Parked with too little simulated battery to plan another round trip safely. */
+/** Parked below the reserve, or so close above it that few flights remain possible. */
 export function lowReserve(aircraft: Aircraft, reservePercent = defaultReserve) {
   return (
     aircraft.battery !== null &&
@@ -20,7 +20,7 @@ export function lowReserve(aircraft: Aircraft, reservePercent = defaultReserve) 
 export function aircraftActivity(
   aircraft: Aircraft,
   missions: Mission[],
-  reservePercent?: number,
+  reservePercent = defaultReserve,
 ): { state: string; text: string; mission?: Mission } {
   const mission = missions.find((item) => item.id === aircraft.active_mission_id);
   if (mission) {
@@ -36,7 +36,13 @@ export function aircraftActivity(
   if (aircraft.active_mission_id)
     return { state: "reserved", text: "Assigned to a delivery" };
   if (lowReserve(aircraft, reservePercent))
-    return { state: "low reserve", text: "Recharge before the next flight" };
+    return {
+      state: "low reserve",
+      text:
+        aircraft.battery! < reservePercent
+          ? "Recharge before the next flight"
+          : "Recharge soon",
+    };
   return {
     state: aircraft.status,
     text:
@@ -50,7 +56,7 @@ export function aircraftActivity(
 
 export type FleetAlert = { id: string; text: string; mission?: Mission };
 
-/** Held simulations first, then aircraft that cannot take another flight. */
+/** Held simulations first, then parked aircraft to recharge. */
 export function fleetAlerts(
   aircraft: Aircraft[],
   missions: Mission[],
@@ -68,7 +74,12 @@ export function fleetAlerts(
       .filter((item) => lowReserve(item, reservePercent))
       .map((item) => ({
         id: item.id,
-        text: `${item.name} is at ${Math.round(item.battery!)}%, too low for the ${reservePercent}% reserve.`,
+        text:
+          // Rounded down, so the figure never reads as the reserve it is below.
+          `${item.name} is at ${Math.floor(item.battery!)}%, ` +
+          (item.battery! < reservePercent
+            ? `too low for the ${reservePercent}% reserve.`
+            : `close to the ${reservePercent}% reserve. Recharge soon.`),
       })),
   ];
 }

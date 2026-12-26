@@ -35,9 +35,10 @@ async function identityUI(
     signedIn?: boolean;
     memberships?: boolean;
     partialLogout?: boolean;
+    workspace?: string;
   } = {},
 ) {
-  let user = { ...account };
+  let user = { ...account, tenant_id: options.workspace ?? account.tenant_id };
   let signedIn = options.signedIn;
   const writes: Array<{ path: string; body: unknown }> = [];
   await page.addInitScript((value) => {
@@ -318,6 +319,31 @@ test("administrator confirmation returns to the shared account with the existing
   expect(writes).toEqual([
     { path: "/api/v1/auth/identity/start", body: { reauthenticate: true } },
   ]);
+});
+
+test("a signed-in person stays in the console after a reload and after confirming the sign-in", async ({
+  page,
+}) => {
+  await identityUI(page, { signedIn: true, workspace: first });
+  // The sign-in callback returns to "/", the address of the public first page.
+  await page.goto("/");
+  await expect(
+    page.getByRole("heading", { name: "Mission overview", exact: true }),
+  ).toBeVisible();
+  await expect(page).toHaveURL(/\/console$/);
+  await page.reload();
+  await expect(
+    page.getByRole("heading", { name: "Mission overview", exact: true }),
+  ).toBeVisible();
+
+  await page.getByRole("button", { name: "Route planning", exact: true }).click();
+  await page.getByRole("button", { name: "Confirm administrator sign-in" }).click();
+  await expect(page.getByRole("heading", { name: "Onesa account" })).toBeVisible();
+  await page.goto("/");
+  await expect(
+    page.getByRole("heading", { level: 1, name: "Route planning" }),
+  ).toBeVisible();
+  await expect(page).toHaveURL(/\/console\?view=route$/);
 });
 
 test("partial central logout clears Drone and provides a direct account recovery link", async ({

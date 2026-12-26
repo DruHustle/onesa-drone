@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import { readFile } from "node:fs/promises";
 import { test } from "node:test";
 import { planRoute, RuleError, toPoint, toXY, zones } from "../src/demo/planner.ts";
-import { fleet, scenarios } from "../src/demo/sampleData.ts";
+import { fleet, rota, scenarios } from "../src/demo/sampleData.ts";
 import { DemoWorld, operationalSummary } from "../src/demo/world.ts";
 import { fleetAlerts, aircraftActivity } from "../src/fleetView.ts";
 
@@ -125,6 +125,65 @@ test("a visitor's delivery follows the product's order of checks and really flie
   assert.equal(mission.delivered, true);
   const used = world.aircraft.find((item) => item.id === mission.aircraft_id);
   assert.equal(used.status === "available" || used.active_mission_id !== mission.id, true);
+});
+
+test("sample flights stay one at a time after a visitor flies a waiting sample delivery", () => {
+  const world = new DemoWorld(start);
+  const own = world.registerAircraft({
+    name: "Visitor quad", model: "Own", manufacturer: "Own",
+    category: "multirotor", capacity: 5, endurance: 45,
+  });
+  const sampleFleet = fleet.map((item) => item.id);
+  let mine = byLabel(world, "First-aid restock");
+  for (const action of ["plan", "validate", "authorize", "launch"])
+    mine = command(world, mine, action, action === "plan" ? { aircraft_id: own.id } : {});
+  let landings = 0;
+  let quiet = 0;
+  let last;
+  for (let now = start; now < start + 3 * 3600; now += 2) {
+    world.advance(now);
+    const air = world.snapshot().missions.filter(
+      (mission) => flying.includes(mission.state) && mission.id !== mine.id,
+    );
+    assert.ok(air.length <= 1, `${air.length} sample flights after ${now - start} s`);
+    quiet = air.length ? 0 : quiet + 2;
+    assert.ok(quiet <= 30, "The next sample flight follows shortly");
+    if (!air.length) continue;
+    assert.ok(rota.some((item) => item.label === air[0].label));
+    assert.ok(sampleFleet.includes(air[0].aircraft_id), "It never takes the visitor's aircraft");
+    if (last && last !== air[0].id) landings++;
+    last = air[0].id;
+  }
+  assert.ok(landings > 20, `${landings} sample flights followed each other`);
+  // The fleet is not used up: the visitor can still plan with their own aircraft.
+  const { origin, destination } = mine;
+  const next = world.createMission({
+    label: "Later", package_weight: 1, package_kind: "standard",
+    origin, destination, scenario: "nominal", scheduled_at: null,
+  });
+  world.commandAircraft(own.id, world.aircraft.find((item) => item.id === own.id).revision, "charge", "");
+  assert.equal(command(world, next, "plan", { aircraft_id: own.id }).state, "planned");
+});
+
+test("battery alerts say too low only below the reserve that applies", () => {
+  const parked = (battery) => ({ ...fleet[0], battery, active_mission_id: null });
+  const words = (battery, reserve) => [
+    ...fleetAlerts([parked(battery)], [], reserve).map((alert) => alert.text),
+    aircraftActivity(parked(battery), [], reserve).text,
+  ];
+  assert.deepEqual(words(24.9, 25), [
+    "SIM-01 Kestrel is at 24%, too low for the 25% reserve.",
+    "Recharge before the next flight",
+  ]);
+  for (const battery of [25, 29.6])
+    assert.deepEqual(words(battery, 25), [
+      `SIM-01 Kestrel is at ${Math.floor(battery)}%, close to the 25% reserve. Recharge soon.`,
+      "Recharge soon",
+    ]);
+  assert.deepEqual(words(30, 25), ["Multirotor"]);
+  // A workspace with a higher reserve is told about its own limit.
+  assert.match(words(38, 40)[0], /at 38%, too low for the 40% reserve/);
+  assert.match(words(42, 40)[0], /at 42%, close to the 40% reserve/);
 });
 
 test("a delivery that is too heavy waits until the low aircraft is recharged", () => {

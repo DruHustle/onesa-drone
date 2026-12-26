@@ -106,6 +106,83 @@ test("changes work in the tab: recharge, request a delivery and fly it", async (
   await leavesNoTrace(page);
 });
 
+// The first sample flight lands about three minutes after it was launched.
+async function untilTheNextFlight(page: Page, status: () => Promise<string>) {
+  await page.clock.fastForward("03:00");
+  await expect
+    .poll(async () => {
+      await page.clock.fastForward("00:05");
+      return status();
+    }, { timeout: 30_000 })
+    .toMatch(/Taking off|Outbound/i);
+}
+const chosenMission = (page: Page) =>
+  page.getByLabel("Selected mission").evaluate((element) => {
+    const select = element as HTMLSelectElement;
+    return select.options[select.selectedIndex].text;
+  });
+
+test("a mission that lands while the overview is open does not come back on the next page", async ({ page }) => {
+  await page.clock.install();
+  await page.goto("/demo");
+  const rows = page.locator(".fleet-row");
+  // The visitor picks the flight, so the overview starts from a chosen mission.
+  const first = rows.filter({ hasText: "SIM-01 Kestrel" });
+  await first.click();
+  await expect(first).toHaveAttribute("aria-pressed", "true");
+  const second = rows.filter({ hasText: "SIM-02" });
+  await untilTheNextFlight(page, () => second.innerText());
+  await expect(second).toHaveAttribute("aria-pressed", "true");
+  await expect(second).toContainText("Replacement filters to Greenhouse");
+
+  await page.getByRole("button", { name: /^Open simulator/ }).click();
+  await expect(page.getByRole("heading", { level: 1, name: "3D simulator" })).toBeVisible();
+  await expect.poll(() => chosenMission(page)).toMatch(/^Replacement filters to Greenhouse · /);
+  await page.getByRole("button", { name: "Mission control", exact: true }).click();
+  await expect(page.locator(".mission-detail h2").first()).toHaveText("Replacement filters to Greenhouse");
+  await leavesNoTrace(page);
+});
+
+test("a page opened directly keeps its mission and commands when another flight starts", async ({ page }) => {
+  await page.clock.install();
+  await page.goto("/demo?view=simulation");
+  await expect.poll(() => chosenMission(page)).toMatch(/^Lab samples to Rooftop 7 · /);
+  const next = page.getByLabel("Selected mission").locator("option", {
+    hasText: "Replacement filters to Greenhouse",
+  });
+  await untilTheNextFlight(page, async () => (await next.count()) ? next.innerText() : "");
+  expect(await chosenMission(page)).toMatch(/^Lab samples to Rooftop 7 · completed$/);
+
+  // The panel with the command buttons still belongs to the same mission: a finished
+  // one offers no command, although another flight could now be aborted.
+  await page.getByRole("button", { name: "Mission control", exact: true }).click();
+  const detail = page.locator(".mission-detail");
+  await expect(detail.locator("h2").first()).toHaveText("Lab samples to Rooftop 7");
+  await expect(detail.getByRole("button", { name: /Abort|Cancel/ })).toHaveCount(0);
+  await leavesNoTrace(page);
+});
+
+test("the demo bar never covers the control that has the focus", async ({ page }) => {
+  await page.setViewportSize({ width: 390, height: 700 });
+  await page.emulateMedia({ reducedMotion: "reduce" });
+  await page.goto("/demo");
+  await expect(page.locator(".fleet-row")).toHaveCount(4);
+  await page.locator("main button").last().focus();
+  // Backwards from the end of the page, so every control comes in from above.
+  for (let step = 0; step < 30; step++) {
+    await page.keyboard.press("Shift+Tab");
+    const covered = await page.evaluate(() => {
+      const bar = document.querySelector(".demo-bar")!;
+      const control = document.activeElement!;
+      if (control === document.body || bar.contains(control)) return null;
+      const gap = control.getBoundingClientRect().top - bar.getBoundingClientRect().bottom;
+      return gap < 0 ? `${control.textContent?.trim()}: ${gap}` : "";
+    });
+    if (covered === null) break;
+    expect(covered).toBe("");
+  }
+});
+
 test("what needs an account says so and offers the way in", async ({ page }) => {
   await page.goto("/demo");
   await page.getByRole("button", { name: "Flight plans", exact: true }).click();

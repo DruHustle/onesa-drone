@@ -22,7 +22,7 @@ export const fleet: (Omit<Aircraft, "maintenance"> & { inspected?: number })[] =
   { ...reference, id: "demo-sim-04", name: "SIM-04 Tern", model: "Long range reference", category: "fixed-wing", battery: 100, capacity: 5, endurance: 60 },
 ];
 
-type SampleDelivery = {
+export type SampleDelivery = {
   label: string;
   weight: number;
   kind: string;
@@ -53,7 +53,7 @@ export const waiting: SampleRequest[] = [
 ];
 
 /** One of these is always in the air; the next starts shortly after a landing. */
-export const rota: SampleDelivery[] = [
+export const rota: (SampleDelivery & { aircraft: string })[] = [
   { label: "Lab samples to Rooftop 7", weight: 1.2, kind: "medical", to: [430, 360], aircraft: "demo-sim-01" },
   { label: "Replacement filters to Greenhouse", weight: 2.4, kind: "standard", to: [-450, 280], aircraft: "demo-sim-02" },
   { label: "Exhibition model to Gallery", weight: 1.9, kind: "fragile", to: [340, -430], aircraft: "demo-sim-01" },

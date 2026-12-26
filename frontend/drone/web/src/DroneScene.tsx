@@ -230,6 +230,7 @@ export default function DroneScene(props: Props) {
     const lineMaterial = new T.LineBasicMaterial({ color: 0x00774e });
     let route: T.Line | undefined;
     let routeKey = "";
+    let shownSource = "";
     const zoneMaterial = new T.MeshBasicMaterial({
       color: 0xf0a45c,
       transparent: true,
@@ -449,9 +450,14 @@ export default function DroneScene(props: Props) {
       }
       const target = s.position ? project(s.position) : new T.Vector3(0, 0, 0);
       target.y = (s.altitude_m || 0) + 5;
-      if (reduced || !active) drone.position.copy(target);
-      // Positions arrive once a second; ease between them instead of jumping.
+      // Live positions arrive once a second: ease between them instead of jumping.
+      // A recorded sample, or a switch to another mission or back to live, belongs
+      // at once where its figures say.
+      const source = `${m?.id} ${p.sample ? "recorded" : "live"}`;
+      if (reduced || !active || p.sample || source !== shownSource)
+        drone.position.copy(target);
       else drone.position.lerp(target, ease(600));
+      shownSource = source;
       drone.rotation.y = (-(s.heading || 0) * Math.PI) / 180;
       drone.rotation.z = reduced || !active ? 0 : Math.sin(t * 1.2) * 0.018;
       drone.rotation.x = reduced || !active ? 0 : Math.sin(t * 0.9) * 0.014;
@@ -481,7 +487,7 @@ export default function DroneScene(props: Props) {
       } else if (p.view === "inspect") {
         camera.position.lerp(
           drone.position.clone().add(new T.Vector3(18, 12, 22)),
-          0.12,
+          reduced ? 1 : ease(130),
         );
         controls.target.copy(drone.position);
       } else if (p.view === "follow") {
@@ -502,6 +508,9 @@ export default function DroneScene(props: Props) {
             ),
           );
       }
+      // Damping moves a little per drawn frame. While resting between slow frames it
+      // would creep on for a minute after a drag.
+      controls.enableDamping = rest === 0;
       controls.update();
       renderer.render(scene, camera);
       firstFrame ??= performance.now() - initialized;

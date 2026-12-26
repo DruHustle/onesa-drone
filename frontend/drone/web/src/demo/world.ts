@@ -20,6 +20,7 @@ import {
   pauseBetweenFlights,
   rota,
   waiting,
+  type SampleDelivery,
 } from "./sampleData.ts";
 
 const phaseSeconds = 15; // take-off, drop-off and landing
@@ -67,6 +68,7 @@ export class DemoWorld {
   private serial = 0;
   private turn = 0;
   private nextSampleAt = Infinity;
+  private rotaFlight?: Entry;
 
   constructor(now: number) {
     this.clock = now;
@@ -87,7 +89,6 @@ export class DemoWorld {
       );
       if (!item.aircraft) continue;
       this.launchSample(entry, item.aircraft);
-      this.nextSampleAt = Infinity;
       while (active.includes(entry.mission.state)) this.step();
     }
     this.clock = now - airborneSeconds;
@@ -276,7 +277,7 @@ export class DemoWorld {
       throw new RuleError("Aircraft identifier already exists");
   }
 
-  private request(item: (typeof rota)[number]): NewDelivery {
+  private request(item: SampleDelivery): NewDelivery {
     return {
       label: item.label,
       package_weight: item.weight,
@@ -492,7 +493,10 @@ export class DemoWorld {
       payload_state: mission.delivered ? "delivered" : "returned",
     });
     this.move(entry, mission.outcome ?? "completed", reason);
-    if (entry.sample) this.nextSampleAt = this.clock + pauseBetweenFlights;
+    // Only the rota's own flight starts the next one. A delivery the visitor flies
+    // neither adds a second chain of sample flights nor holds up the first.
+    if (entry === this.rotaFlight)
+      this.nextSampleAt = this.clock + pauseBetweenFlights;
   }
 
   private hold(entry: Entry) {
@@ -518,14 +522,20 @@ export class DemoWorld {
     if (entry.telemetry.length > retainedSamples) entry.telemetry.shift();
   }
 
-  private launchSample(entry: Entry, preferred?: string) {
+  private launchSample(entry: Entry, preferred: string) {
     const { mission } = entry;
     const command = (action: string, options = {}) =>
       this.commandMission(mission.id, mission.revision, action, options);
-    try {
-      command("plan", { aircraft_id: preferred });
-    } catch {
-      command("plan"); // The visitor may be using or have changed that aircraft.
+    // The visitor may be using or have changed the preferred aircraft. Another one of
+    // the sample fleet can fly instead, never an aircraft the visitor registered.
+    const candidates = [preferred, ...fleet.map((item) => item.id)];
+    for (const aircraft_id of candidates) {
+      try {
+        command("plan", { aircraft_id });
+        break;
+      } catch {
+        // Busy, changed or low on battery: try the next one.
+      }
     }
     command("validate");
     command("authorize");
@@ -543,6 +553,7 @@ export class DemoWorld {
     const entry = this.add(this.request(item), true);
     try {
       this.launchSample(entry, item.aircraft);
+      this.rotaFlight = entry;
     } catch {
       // Nothing suitable is free: leave no half-planned sample behind, try again soon.
       this.release(this.aircraft.find((a) => a.active_mission_id === entry.mission.id));

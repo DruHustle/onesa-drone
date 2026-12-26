@@ -82,7 +82,15 @@ const groups = [
 const navigationGroups = demoPage
   ? groups.filter(([group]) => group !== "SYSTEM")
   : groups;
+const missionPages = [
+  "Mission control",
+  "Delivery management",
+  "Route planning",
+  "Live telemetry",
+  "3D simulator",
+];
 const reportName = demoPage ? "onesa-demo-sample-report" : "onesa-simulation-report";
+const shownAlerts = 5;
 const noNotice = (): ReturnType<typeof accountNotice> => ({ text: "", tone: "error" });
 const terminal: readonly string[] = terminalStates;
 const human = (s: string) => s.replaceAll("_", " ");
@@ -294,7 +302,7 @@ function App() {
   const dispatch =
     dispatchState?.user_id === user?.id ? dispatchState?.value : null;
   const extra = extraState?.page === page ? extraState.value : null;
-  // The overview follows what is flying now; other pages keep the chosen mission.
+  // The overview follows what is flying now; mission pages keep the chosen mission.
   const chosen = data.missions.find((m) => m.id === selected);
   const flight =
     (chosen && (page !== "Dashboard" || !terminal.includes(chosen.state))
@@ -306,6 +314,15 @@ function App() {
     data.missions.find((m) => !terminal.includes(m.state)) ||
     chosen ||
     data.missions[0];
+  useEffect(() => {
+    // Commands act on the mission on screen, so nothing but the operator may swap
+    // it: a mission page keeps the one it opened with, and the overview lets go of
+    // a finished one, so the next page opens on the flight shown there.
+    if (missionPages.includes(page)) {
+      if (!selected && flight) setSelected(flight.id);
+    } else if (page === "Dashboard" && chosen && flight !== chosen)
+      setSelected("");
+  }, [page, selected, chosen, flight]);
   const aircraft = data.aircraft.find((a) => a.id === flight?.aircraft_id);
   const history =
     historyState?.mission_id === flight?.id ? historyState?.value : null;
@@ -422,8 +439,13 @@ function App() {
     };
   }, [entryView]);
   useEffect(() => {
-    if (user?.tenant_id && !demoPage) clearRequestedView();
-  }, [user?.tenant_id]);
+    if (!user?.tenant_id || demoPage) return;
+    clearRequestedView();
+    // Sign-in returns to "/", which is also the public first page. Move to the
+    // console's own address, so a reload comes back to the open workspace.
+    if (location.pathname === "/")
+      window.history.replaceState(null, "", signInHref(entryView));
+  }, [user?.tenant_id, entryView]);
   useEffect(() => {
     // Shared accounts can hold several workspaces: name the open one.
     if (!user?.identity_managed || !user.tenant_id) return;
@@ -543,9 +565,6 @@ function App() {
   }, [playing, history]);
   const navigate = (p: string) => {
     navigationDestination.current = compactNavigation && mobile;
-    // Leaving the overview keeps the mission on screen, so a later launch cannot
-    // swap the one being read or commanded.
-    if (p !== "Dashboard") setSelected((current) => current || flight?.id || "");
     setPage(p);
     setMobile(false);
     setNotice("");
@@ -629,6 +648,11 @@ function App() {
     prefs.units === "imperial"
       ? `${(n * 3.28084).toFixed(0)} ft`
       : `${n.toFixed(0)} m`;
+  function confirmSharedSignIn(view: string) {
+    // The callback returns to "/", which opens the console only with a stored view.
+    rememberRequestedView(view);
+    return startSharedSignIn(true);
+  }
   async function signOut() {
     const result = await api<{ central_signed_out?: boolean }>(
       "/auth/logout",
@@ -831,7 +855,7 @@ function App() {
           setChoosingWorkspace(false);
           setNotice("");
         }}
-        onConfirm={() => void run(() => startSharedSignIn(true))}
+        onConfirm={() => void run(() => confirmSharedSignIn(entryView))}
         onSignOut={() => void run(signOut)}
       />
     );
@@ -850,6 +874,8 @@ function App() {
     ),
   };
   const alerts = fleetAlerts(data.aircraft, data.missions, prefs.reserve_percent);
+  const moreAlerts = alerts.slice(shownAlerts);
+  const moreAlertsPage = moreAlerts[0]?.mission ? "Mission control" : "Fleet health";
   const firstRequest = data.missions.find((m) => m.state !== "cancelled");
   const scene = (
     <div className="visual">
@@ -1040,7 +1066,7 @@ function App() {
             {user.role === "admin" && (
               <button
                 className="quiet"
-                onClick={() => void run(() => startSharedSignIn(true))}
+                onClick={() => void run(() => confirmSharedSignIn(page))}
               >
                 Confirm administrator sign-in
               </button>
@@ -1358,7 +1384,7 @@ function App() {
                               <span className="visually-hidden">Battery </span>
                               {a.battery === null
                                 ? "Unavailable"
-                                : `${a.battery.toFixed(0)}%`}
+                                : `${Math.floor(a.battery)}%`}
                               {a.battery !== null && (
                                 <meter
                                   min="0"
@@ -1378,7 +1404,7 @@ function App() {
                   )}
                   {(alerts.length > 0 || prefs.wind_mps !== undefined) && (
                     <ul className="conditions" aria-label="Conditions and alerts">
-                      {alerts.map((alert) => (
+                      {alerts.slice(0, shownAlerts).map((alert) => (
                         <li className="condition-alert" key={alert.id}>
                           <span>{alert.text}</span>
                           <button
@@ -1395,6 +1421,20 @@ function App() {
                           </button>
                         </li>
                       ))}
+                      {moreAlerts.length > 0 && (
+                        <li className="condition-alert">
+                          <span>
+                            {moreAlerts.length} more{" "}
+                            {moreAlerts.length === 1 ? "needs" : "need"} attention.
+                          </span>
+                          <button
+                            className="quiet"
+                            onClick={() => navigate(moreAlertsPage)}
+                          >
+                            Open {moreAlertsPage}
+                          </button>
+                        </li>
+                      )}
                       {prefs.wind_mps !== undefined && (
                         <li>
                           Synthetic wind {prefs.wind_mps} m/s, planning limit 10
@@ -1623,13 +1663,7 @@ function App() {
               )}
             </>
           )}
-          {[
-            "Mission control",
-            "Delivery management",
-            "Route planning",
-            "Live telemetry",
-            "3D simulator",
-          ].includes(page) && (
+          {missionPages.includes(page) && (
             <>
               {missionSelector}
               {["3D simulator", "Route planning", "Mission control"].includes(
