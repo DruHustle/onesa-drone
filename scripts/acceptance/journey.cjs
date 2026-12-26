@@ -112,7 +112,10 @@ async function submitPortalLogin(page) {
         step = label + " / complete Drone callback";
         await page.waitForURL(
           (url) =>
-            url.origin === f.drone && url.pathname === "/" && !url.search,
+            url.origin === f.drone &&
+            // Signed-in people with a workspace continue at the console.
+            ["/", "/console"].includes(url.pathname) &&
+            !url.search,
           { timeout: 45000 },
         );
         if (role === "admin") {
