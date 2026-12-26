@@ -11,6 +11,9 @@ import {
 } from "react";
 import { createRoot } from "react-dom/client";
 import { api, APIError, setCSRF, SessionChangedError } from "./api";
+import { AccountNeededError, demoPage, demoPath } from "./demoPage";
+import DemoBar from "./DemoBar";
+import { aircraftActivity, fleetAlerts } from "./fleetView";
 import { subscribeToOperations, type StreamStatus } from "./operationsStream";
 import FlightPlanPreview from "./FlightPlanPreview";
 import MobileDownloads from "./MobileDownloads";
@@ -19,7 +22,9 @@ import {
   clearRequestedView,
   rememberRequestedView,
   requestedView,
+  showDemoView,
   showProductOverview,
+  signInHref,
 } from "./productEntry";
 import {
   accountNotice,
@@ -73,6 +78,20 @@ const groups = [
   ["INTELLIGENCE", "AI assistant", "Analytics"],
   ["SYSTEM", "Cybersecurity", "Infrastructure monitor", "Administration"],
 ];
+// The demo has no real accounts, audit journal or service health to show.
+const navigationGroups = demoPage
+  ? groups.filter(([group]) => group !== "SYSTEM")
+  : groups;
+const missionPages = [
+  "Mission control",
+  "Delivery management",
+  "Route planning",
+  "Live telemetry",
+  "3D simulator",
+];
+const reportName = demoPage ? "onesa-demo-sample-report" : "onesa-simulation-report";
+const shownAlerts = 5;
+const noNotice = (): ReturnType<typeof accountNotice> => ({ text: "", tone: "error" });
 const terminal: readonly string[] = terminalStates;
 const human = (s: string) => s.replaceAll("_", " ");
 const sentence = (s: string) => {
@@ -137,7 +156,7 @@ function Icon({ name = "" }: { name?: string }) {
 function Badge({ state }: { state: string }) {
   return (
     <span
-      className={`badge ${["aborted", "paused", "decommissioned", "degraded"].includes(state) ? "warn" : ["completed", "available", "healthy"].includes(state) ? "good" : ""}`}
+      className={`badge ${["aborted", "paused", "decommissioned", "degraded", "low reserve"].includes(state) ? "warn" : ["completed", "available", "healthy"].includes(state) ? "good" : ""}`}
     >
       <span aria-hidden="true">●</span> {sentence(state)}
     </span>
@@ -185,7 +204,7 @@ function App() {
       region: "illustrative-campus",
     }),
     [selected, setSelected] = useState(""),
-    [noticeState, setNoticeState] = useState(accountNotice),
+    [noticeState, setNoticeState] = useState(demoPage ? noNotice : accountNotice),
     [busy, setBusy] = useState(false),
     [commandStatus, setCommandStatus] = useState<CommandFeedback | null>(
       null,
@@ -199,13 +218,15 @@ function App() {
     ),
     [modal, setModal] = useState<"aircraft" | "delivery" | null>(null),
     [edit, setEdit] = useState<Aircraft | null>(null),
-    [track, setTrack] = useState("");
+    [track, setTrack] = useState(""),
+    [draftScenario, setDraftScenario] = useState("nominal"),
+    [accountPrompt, setAccountPrompt] = useState("");
   const [lowPower, setLowPower] = useState(
       matchMedia("(max-width: 760px)").matches,
     ),
     [night, setNight] = useState(false),
     [weather, setWeather] = useState(false),
-    [view, setView] = useState("orbit"),
+    [view, setView] = useState(demoPage ? "follow" : "orbit"),
     [historyState, setHistory] = useState<{
       mission_id: string;
       value: History;
@@ -281,10 +302,27 @@ function App() {
   const dispatch =
     dispatchState?.user_id === user?.id ? dispatchState?.value : null;
   const extra = extraState?.page === page ? extraState.value : null;
+  // The overview follows what is flying now; mission pages keep the chosen mission.
+  const chosen = data.missions.find((m) => m.id === selected);
   const flight =
-    data.missions.find((m) => m.id === selected) ||
+    (chosen && (page !== "Dashboard" || !terminal.includes(chosen.state))
+      ? chosen
+      : undefined) ||
+    data.missions.find((m) =>
+      (flightStates as readonly string[]).includes(m.state),
+    ) ||
     data.missions.find((m) => !terminal.includes(m.state)) ||
+    chosen ||
     data.missions[0];
+  useEffect(() => {
+    // Commands act on the mission on screen, so nothing but the operator may swap
+    // it: a mission page keeps the one it opened with, and the overview lets go of
+    // a finished one, so the next page opens on the flight shown there.
+    if (missionPages.includes(page)) {
+      if (!selected && flight) setSelected(flight.id);
+    } else if (page === "Dashboard" && chosen && flight !== chosen)
+      setSelected("");
+  }, [page, selected, chosen, flight]);
   const aircraft = data.aircraft.find((a) => a.id === flight?.aircraft_id);
   const history =
     historyState?.mission_id === flight?.id ? historyState?.value : null;
@@ -326,6 +364,7 @@ function App() {
     setSelected("");
     setAnswer("");
     setTrack("");
+    setDraftScenario("nominal");
     setInspectedAircraft(null);
     setDispatch(null);
     setModal(null);
@@ -343,7 +382,8 @@ function App() {
     try {
       await fn();
     } catch (e) {
-      if (
+      if (e instanceof AccountNeededError) setAccountPrompt(e.message);
+      else if (
         action === currentAction.current &&
         !(e instanceof SessionChangedError)
       )
@@ -361,7 +401,7 @@ function App() {
     mounted.current = true;
     let active = true;
     const current = new URL(window.location.href);
-    const returnedFromRegistration = current.searchParams.get("registration") === "complete";
+    const returnedFromRegistration = !demoPage && current.searchParams.get("registration") === "complete";
     async function openSignIn() {
       if (!active) return;
       try {
@@ -399,8 +439,13 @@ function App() {
     };
   }, [entryView]);
   useEffect(() => {
-    if (user?.tenant_id) clearRequestedView();
-  }, [user?.tenant_id]);
+    if (!user?.tenant_id || demoPage) return;
+    clearRequestedView();
+    // Sign-in returns to "/", which is also the public first page. Move to the
+    // console's own address, so a reload comes back to the open workspace.
+    if (location.pathname === "/")
+      window.history.replaceState(null, "", signInHref(entryView));
+  }, [user?.tenant_id, entryView]);
   useEffect(() => {
     // Shared accounts can hold several workspaces: name the open one.
     if (!user?.identity_managed || !user.tenant_id) return;
@@ -523,6 +568,7 @@ function App() {
     setPage(p);
     setMobile(false);
     setNotice("");
+    if (demoPage) showDemoView(p);
   };
   async function sendCommand(
     collection: "aircraft" | "missions",
@@ -602,6 +648,11 @@ function App() {
     prefs.units === "imperial"
       ? `${(n * 3.28084).toFixed(0)} ft`
       : `${n.toFixed(0)} m`;
+  function confirmSharedSignIn(view: string) {
+    // The callback returns to "/", which opens the console only with a stored view.
+    rememberRequestedView(view);
+    return startSharedSignIn(true);
+  }
   async function signOut() {
     const result = await api<{ central_signed_out?: boolean }>(
       "/auth/logout",
@@ -624,6 +675,13 @@ function App() {
     setModal("aircraft");
   };
   const openDeliveryForm = () => setModal("delivery");
+  const inspectAircraft = (a: Aircraft) => {
+    setInspectedAircraft(a);
+    setReplay(null);
+    setPlaying(false);
+    setView("inspect");
+    navigate("Digital twins");
+  };
   const registerAction = canOperate
     ? { label: "Register aircraft", onClick: openAircraftForm }
     : undefined;
@@ -636,6 +694,15 @@ function App() {
         <BrandLockup />
         <span>Opening mission operations…</span>
       </div>
+    );
+  if (demoPage && !user)
+    return (
+      <main className="initial">
+        <BrandLockup />
+        <span role="alert">
+          The demo could not be loaded. Reload this page to try again.
+        </span>
+      </main>
     );
   if (!user)
     return (
@@ -737,6 +804,9 @@ function App() {
                 <li>
                   <a href={droneRegistration + "&audience=admin"} onClick={() => rememberRequestedView(entryView)}>Request administrator access</a>
                 </li>
+                <li>
+                  <a href={demoPath}>Explore the demo first</a>
+                </li>
               </ul>
             </div>
           )}
@@ -785,7 +855,7 @@ function App() {
           setChoosingWorkspace(false);
           setNotice("");
         }}
-        onConfirm={() => void run(() => startSharedSignIn(true))}
+        onConfirm={() => void run(() => confirmSharedSignIn(entryView))}
         onSignOut={() => void run(signOut)}
       />
     );
@@ -803,6 +873,9 @@ function App() {
         ).includes(m.state),
     ),
   };
+  const alerts = fleetAlerts(data.aircraft, data.missions, prefs.reserve_percent);
+  const moreAlerts = alerts.slice(shownAlerts);
+  const moreAlertsPage = moreAlerts[0]?.mission ? "Mission control" : "Fleet health";
   const firstRequest = data.missions.find((m) => m.state !== "cancelled");
   const scene = (
     <div className="visual">
@@ -913,6 +986,8 @@ function App() {
   const telemetry =
     flight &&
     (replay !== null ? history?.telemetry[replay] : flight.last_telemetry);
+  const workspaceLabel =
+    workspaceName || (demoPage ? "Demo workspace" : "Simulation workspace");
   const navigation = (
     <>
       <div className="sidebar-heading">
@@ -937,15 +1012,19 @@ function App() {
       </div>
       <div className="workspace">
         <span className="workspace-symbol" aria-hidden="true">
-          {(workspaceName || "Simulation workspace")[0].toUpperCase()}
+          {workspaceLabel[0].toUpperCase()}
         </span>
         <div>
-          {workspaceName || "Simulation workspace"}
+          {workspaceLabel}
           <small>
-            {user.global_admin ? "Onesa administrator" : `${user.role} access`}
+            {demoPage
+              ? "Sample data"
+              : user.global_admin
+                ? "Onesa administrator"
+                : `${user.role} access`}
           </small>
         </div>
-        {user.identity_managed ? (
+        {demoPage ? null : user.identity_managed ? (
           <button
             className="quiet"
             aria-label="Switch workspace"
@@ -961,7 +1040,7 @@ function App() {
         )}
       </div>
       <nav aria-label="Main navigation">
-        {groups.map(([group, ...items]) => (
+        {navigationGroups.map(([group, ...items]) => (
           <details key={group} open>
             <summary>{group}</summary>
             {items.map((item) => (
@@ -987,24 +1066,27 @@ function App() {
             {user.role === "admin" && (
               <button
                 className="quiet"
-                onClick={() => void run(() => startSharedSignIn(true))}
+                onClick={() => void run(() => confirmSharedSignIn(page))}
               >
                 Confirm administrator sign-in
               </button>
             )}
           </div>
         )}
-        <button className="quiet" onClick={() => void run(signOut)}>
-          {user.identity_managed ? "Sign out of Onesa" : "Sign out"}
-        </button>
+        {!demoPage && (
+          <button className="quiet" onClick={() => void run(signOut)}>
+            {user.identity_managed ? "Sign out of Onesa" : "Sign out"}
+          </button>
+        )}
       </div>
     </>
   );
   return (
-    <div className="app">
+    <div className={demoPage ? "app app-demo" : "app"}>
       <a className="skip-link" href="#main">
         Skip to operations
       </a>
+      {demoPage && <DemoBar view={page} />}
       {compactNavigation ? (
         <dialog
           ref={navigationDialog}
@@ -1096,11 +1178,15 @@ function App() {
                   connection === "receiving" ? "live-dot" : "pending-dot"
                 }
               />
-              {connectionLabel(connection)}
+              {demoPage && connection === "receiving"
+                ? "Simulated live"
+                : connectionLabel(connection)}
             </span>
-            <span className="avatar" title={user.email}>
-              {user.email[0].toUpperCase()}
-            </span>
+            {!demoPage && (
+              <span className="avatar" title={user.email}>
+                {user.email[0].toUpperCase()}
+              </span>
+            )}
           </div>
         </header>
         <main id="main">
@@ -1243,6 +1329,122 @@ function App() {
                   </ol>
                 </section>
               )}
+              <div className="section-heading">
+                <h2>Live operations</h2>
+                <button
+                  className="quiet"
+                  onClick={() => navigate("3D simulator")}
+                >
+                  Open simulator ↗
+                </button>
+              </div>
+              <div className="live-operations">
+                {scene}
+                <section className="fleet-panel" aria-labelledby="fleet-title">
+                  <div className="section-heading">
+                    <h2 id="fleet-title">Fleet readiness</h2>
+                    <button
+                      className="quiet"
+                      onClick={() => navigate("Fleet health")}
+                    >
+                      Inspect fleet →
+                    </button>
+                  </div>
+                  {!data.aircraft.length ? (
+                    <Empty action={registerAction}>
+                      No aircraft yet. Register an illustrative aircraft to plan
+                      deliveries.
+                    </Empty>
+                  ) : (
+                    data.aircraft.slice(0, 5).map((a) => {
+                      const activity = aircraftActivity(
+                        a,
+                        data.missions,
+                        prefs.reserve_percent,
+                      );
+                      return (
+                        <button
+                          className="fleet-row"
+                          key={a.id}
+                          aria-pressed={
+                            activity.mission && activity.mission.id === flight?.id
+                          }
+                          onClick={() => {
+                            if (activity.mission) setSelected(activity.mission.id);
+                            else inspectAircraft(a);
+                          }}
+                        >
+                          <span>
+                            <strong>{a.name}</strong>
+                            <Badge state={activity.state} />
+                          </span>
+                          <span>
+                            <small>{activity.text}</small>
+                            <span className="battery">
+                              <span className="visually-hidden">Battery </span>
+                              {a.battery === null
+                                ? "Unavailable"
+                                : `${Math.floor(a.battery)}%`}
+                              {a.battery !== null && (
+                                <meter
+                                  min="0"
+                                  max="100"
+                                  value={a.battery}
+                                  low={activity.state === "low reserve" ? 50 : 0}
+                                  high={50}
+                                  optimum={100}
+                                  aria-hidden="true"
+                                />
+                              )}
+                            </span>
+                          </span>
+                        </button>
+                      );
+                    })
+                  )}
+                  {(alerts.length > 0 || prefs.wind_mps !== undefined) && (
+                    <ul className="conditions" aria-label="Conditions and alerts">
+                      {alerts.slice(0, shownAlerts).map((alert) => (
+                        <li className="condition-alert" key={alert.id}>
+                          <span>{alert.text}</span>
+                          <button
+                            className="quiet"
+                            aria-label={`Review: ${alert.text}`}
+                            onClick={() => {
+                              if (alert.mission) setSelected(alert.mission.id);
+                              navigate(
+                                alert.mission ? "Mission control" : "Fleet health",
+                              );
+                            }}
+                          >
+                            Review
+                          </button>
+                        </li>
+                      ))}
+                      {moreAlerts.length > 0 && (
+                        <li className="condition-alert">
+                          <span>
+                            {moreAlerts.length} more{" "}
+                            {moreAlerts.length === 1 ? "needs" : "need"} attention.
+                          </span>
+                          <button
+                            className="quiet"
+                            onClick={() => navigate(moreAlertsPage)}
+                          >
+                            Open {moreAlertsPage}
+                          </button>
+                        </li>
+                      )}
+                      {prefs.wind_mps !== undefined && (
+                        <li>
+                          Synthetic wind {prefs.wind_mps} m/s, planning limit 10
+                          m/s
+                        </li>
+                      )}
+                    </ul>
+                  )}
+                </section>
+              </div>
               <div className="metrics">
                 <Metric
                   label="Aircraft in fleet"
@@ -1271,83 +1473,26 @@ function App() {
                   foot="Illustrative energy model"
                 />
               </div>
-              <div className="section-heading">
-                <h2>Live operations</h2>
-                <button
-                  className="quiet"
-                  onClick={() => navigate("3D simulator")}
-                >
-                  Open simulator ↗
-                </button>
-              </div>
-              {scene}
-              <div className="two-col">
-                <section>
-                  <div className="section-heading">
-                    <h2>Mission activity</h2>
-                    <button
-                      className="quiet"
-                      onClick={() => navigate("Mission control")}
-                    >
-                      View all →
-                    </button>
-                  </div>
-                  <MissionList
-                    onCreate={deliveryAction?.onClick}
-                    missions={data.missions.slice(0, 4)}
-                    selected={flight?.id}
-                    select={(m) => {
-                      setSelected(m.id);
-                      navigate("Mission control");
-                    }}
-                  />
-                </section>
-                <section>
-                  <div className="section-heading">
-                    <h2>Fleet readiness</h2>
-                    <button
-                      className="quiet"
-                      onClick={() => navigate("Fleet health")}
-                    >
-                      Inspect fleet →
-                    </button>
-                  </div>
-                  {!data.aircraft.length ? (
-                    <Empty action={registerAction}>
-                      No aircraft yet. Register an illustrative aircraft to plan
-                      deliveries.
-                    </Empty>
-                  ) : (
-                    data.aircraft.slice(0, 4).map((a) => (
-                      <div className="fleet-row" key={a.id}>
-                        <Icon name="Aircraft" />
-                        <div>
-                          <strong>{a.name}</strong>
-                          <small>{human(a.category)}</small>
-                        </div>
-                        <div className="battery">
-                          <span>
-                            {a.battery === null
-                              ? "Unavailable"
-                              : `${a.battery.toFixed(0)}%`}
-                          </span>
-                          {a.battery !== null && (
-                            <meter
-                              min="0"
-                              max="100"
-                              value={a.battery}
-                              aria-label={`${a.name} battery`}
-                            />
-                          )}
-                        </div>
-                        <Badge
-                          state={a.active_mission_id ? "reserved" : a.status}
-                        />
-                      </div>
-                    ))
-                  )}
-                </section>
-              </div>
+              <section>
+                <div className="section-heading">
+                  <h2>Mission activity</h2>
+                  <button
+                    className="quiet"
+                    onClick={() => navigate("Mission control")}
+                  >
+                    View all →
+                  </button>
+                </div>
+                <MissionList
+                  onCreate={deliveryAction?.onClick}
+                  missions={data.missions.slice(0, 5)}
+                  selected={flight?.id}
+                  select={(m) => {
+                    setSelected(m.id);
+                    navigate("Mission control");
+                  }}
+                />
+              </section>
             </>
           )}
           {[
@@ -1461,15 +1606,7 @@ function App() {
                       )}
                       {canOperate && (
                         <div className="row-actions">
-                          <button
-                            onClick={() => {
-                              setInspectedAircraft(a);
-                              setReplay(null);
-                              setPlaying(false);
-                              setView("inspect");
-                              navigate("Digital twins");
-                            }}
-                          >
+                          <button onClick={() => inspectAircraft(a)}>
                             View 3D
                           </button>
                           <button
@@ -1526,13 +1663,7 @@ function App() {
               )}
             </>
           )}
-          {[
-            "Mission control",
-            "Delivery management",
-            "Route planning",
-            "Live telemetry",
-            "3D simulator",
-          ].includes(page) && (
+          {missionPages.includes(page) && (
             <>
               {missionSelector}
               {["3D simulator", "Route planning", "Mission control"].includes(
@@ -2099,8 +2230,8 @@ function App() {
                   {canOperate && (
                     <button
                       onClick={() => {
+                        setDraftScenario(s.id);
                         setModal("delivery");
-                        sessionStorage.setItem("drone-scenario", s.id);
                       }}
                       aria-label={`Try the ${s.name} scenario`}
                     >
@@ -2174,7 +2305,7 @@ function App() {
                 <Metric
                   label="Total missions"
                   value={Object.values(data.counts).reduce((a, b) => a + b, 0)}
-                  foot="All persisted mission records"
+                  foot={demoPage ? "All sample missions" : "All persisted mission records"}
                 />
                 <Metric
                   label="Completed"
@@ -2229,7 +2360,7 @@ function App() {
                   <button
                     onClick={() =>
                       saveFile(
-                        "onesa-simulation-report.csv",
+                        `${reportName}.csv`,
                         "text/csv",
                         missionReportCsv(data.missions),
                       )
@@ -2240,7 +2371,7 @@ function App() {
                   <button
                     onClick={() =>
                       saveFile(
-                        "onesa-simulation-report.json",
+                        `${reportName}.json`,
                         "application/json",
                         JSON.stringify(
                           {
@@ -2363,7 +2494,10 @@ function App() {
             </>
           )}
           {page === "Flight plans" && (
-            <FlightPlanPreview key={`${user.id}:${user.tenant_id}`} />
+            <FlightPlanPreview
+              key={`${user.id}:${user.tenant_id}`}
+              onAccountNeeded={setAccountPrompt}
+            />
           )}
           {page === "Infrastructure monitor" && extra && (
             <>
@@ -2808,11 +2942,17 @@ function App() {
                     crypto.randomUUID(),
                   );
                   setSelected(r.mission.id);
-                  setTrack(`${location.origin}/track/${r.tracking_token}`);
+                  if (r.tracking_token)
+                    setTrack(`${location.origin}/track/${r.tracking_token}`);
                   await refresh();
                   setModal(null);
                   navigate("Mission control");
-                  sessionStorage.removeItem("drone-scenario");
+                  if (demoPage)
+                    setNotice(
+                      "Delivery added to this demo. With an account you also get a private tracking link to share.",
+                      "info",
+                    );
+                  setDraftScenario("nominal");
                 });
               }}
             >
@@ -2906,9 +3046,7 @@ function App() {
                 Scenario
                 <select
                   name="scenario"
-                  defaultValue={
-                    sessionStorage.getItem("drone-scenario") || "nominal"
-                  }
+                  defaultValue={draftScenario}
                 >
                   {[
                     "nominal",
@@ -2942,6 +3080,22 @@ function App() {
               <p>{notice}</p>
             </div>
           )}
+        </Modal>
+      )}
+      {accountPrompt && (
+        <Modal title="Continue with an account" close={() => setAccountPrompt("")}>
+          <p>{accountPrompt}</p>
+          <div className="actions">
+            <a className="primary button-link" href={signInHref(page)}>
+              Sign in
+            </a>
+            <a className="button-link" href={droneRegistration + "&audience=user"}>
+              Create an Onesa account
+            </a>
+            <button className="quiet" onClick={() => setAccountPrompt("")}>
+              Stay in the demo
+            </button>
+          </div>
         </Modal>
       )}
       {track && (

@@ -145,7 +145,7 @@ export async function signInIdentity(page,context,identity,{actor='operator',dro
    await page.locator('form button').filter({hasText:/^(Continue|Weiter)$/}).click();
   }
   validateCallback((await callback).url(),identity,authorization);
-  await page.waitForURL(url=>url.origin===drone&&url.pathname==='/'&&!url.search,{timeout:30000});
+  await page.waitForURL(url=>url.origin===drone&&['/','/console'].includes(url.pathname)&&!url.search,{timeout:30000});
   const spaces=await jsonGet(context,drone,'/api/v1/auth/workspaces');
   requireValue(spaces.workspaces?.length===1&&spaces.workspaces[0].id===account.tenant_id&&spaces.workspaces[0].role===account.role);
   if(!apiOnly){

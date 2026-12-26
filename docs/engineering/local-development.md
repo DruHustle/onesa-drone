@@ -42,6 +42,20 @@ with the restricted runtime identity. Never point tests or seeds at company data
 Use only synthetic data. Package categories do not establish medical-chain,
 temperature-control, dangerous-goods or commercial transport suitability.
 
+## Open demo
+
+`/demo` shows the console on invented sample data and needs no API, database or account.
+`src/demoPage.ts` decides once per page load, from the path alone, whether the page is the
+demo. In the demo, `api.ts` and `operationsStream.ts` load `src/demo/` and send nothing.
+Requests that folder does not know ask for an account instead of returning a result.
+
+- `sampleData.ts` holds the aircraft and deliveries, with times relative to opening the page.
+- `world.ts` runs them. One real second is one simulated second, unlike the hosted
+  simulator's five. Changes stay in the tab and are gone on reload.
+- `planner.ts` repeats the planning rules from `autonomy/`. After changing those rules,
+  update it and `tests/fixtures/demo_planner_reference.json`; `tests/test_demo_planner.py`
+  and the web unit tests check both sides against that file.
+
 ## Local Portal and Drone acceptance
 
 Use the paired Portal and Drone revisions under review, Python 3.11, Node 24,

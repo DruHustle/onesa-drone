@@ -230,6 +230,7 @@ export default function DroneScene(props: Props) {
     const lineMaterial = new T.LineBasicMaterial({ color: 0x00774e });
     let route: T.Line | undefined;
     let routeKey = "";
+    let shownSource = "";
     const zoneMaterial = new T.MeshBasicMaterial({
       color: 0xf0a45c,
       transparent: true,
@@ -335,12 +336,25 @@ export default function DroneScene(props: Props) {
     let frame = 0,
       frames = 0,
       last = performance.now(),
-      lastDraw = 0;
+      lastDraw = 0,
+      drawStarted = 0,
+      drawCost = 0,
+      rest = 0;
     const initialized = performance.now();
     let firstFrame: number | undefined;
     const render = (now: number) => {
       if (disposed) return;
       frame = requestAnimationFrame(render);
+      if (drawStarted) {
+        // Without a graphics processor, showing one frame can block the page for a
+        // third of a second or more. After two slow frames in a row, rest between
+        // frames so the controls beside the scene stay usable.
+        const cost = performance.now() - drawStarted;
+        const slow = Math.min(cost, drawCost);
+        rest = slow > 100 ? Math.min(3000, slow * 4) : 0;
+        drawCost = cost;
+        drawStarted = 0;
+      }
       if (contextLost) return;
       const p = current.current;
       const low = p.lowPower;
@@ -381,9 +395,14 @@ export default function DroneScene(props: Props) {
       }
       if (
         document.hidden ||
-        now - lastDraw < (low || reduced ? 1000 / 24 : 1000 / 60)
+        now - lastDraw <
+          Math.max(rest, low || reduced ? 1000 / 24 : 1000 / 60)
       )
         return;
+      const elapsed = Math.min(1000, now - lastDraw);
+      const ease = (milliseconds: number) =>
+        1 - Math.exp(-elapsed / milliseconds);
+      drawStarted = performance.now();
       lastDraw = now;
       dirty = false;
       const t = (performance.now() - sceneStarted) / 1000,
@@ -407,8 +426,15 @@ export default function DroneScene(props: Props) {
         }
         if (m?.plan.waypoints) {
           const points = m.plan.waypoints.map(project);
+          // Climb, cruise and descent at the planned altitude, as it is flown.
+          const cruise = (m.plan.altitude_m || 0) + 5;
+          const path = [
+            points[0].clone().setY(2),
+            ...points.map((v) => v.clone().setY(cruise)),
+            points[points.length - 1].clone().setY(2),
+          ];
           route = new T.Line(
-            new T.BufferGeometry().setFromPoints(points.map((v) => v.setY(2))),
+            new T.BufferGeometry().setFromPoints(path),
             lineMaterial,
           );
           scene.add(route);
@@ -424,8 +450,14 @@ export default function DroneScene(props: Props) {
       }
       const target = s.position ? project(s.position) : new T.Vector3(0, 0, 0);
       target.y = (s.altitude_m || 0) + 5;
-      if (reduced || !active) drone.position.copy(target);
-      else drone.position.lerp(target, 0.12);
+      // Live positions arrive once a second: ease between them instead of jumping.
+      // A recorded sample, or a switch to another mission or back to live, belongs
+      // at once where its figures say.
+      const source = `${m?.id} ${p.sample ? "recorded" : "live"}`;
+      if (reduced || !active || p.sample || source !== shownSource)
+        drone.position.copy(target);
+      else drone.position.lerp(target, ease(600));
+      shownSource = source;
       drone.rotation.y = (-(s.heading || 0) * Math.PI) / 180;
       drone.rotation.z = reduced || !active ? 0 : Math.sin(t * 1.2) * 0.018;
       drone.rotation.x = reduced || !active ? 0 : Math.sin(t * 0.9) * 0.014;
@@ -455,15 +487,15 @@ export default function DroneScene(props: Props) {
       } else if (p.view === "inspect") {
         camera.position.lerp(
           drone.position.clone().add(new T.Vector3(18, 12, 22)),
-          0.12,
+          reduced ? 1 : ease(130),
         );
         controls.target.copy(drone.position);
       } else if (p.view === "follow") {
         camera.position.lerp(
           drone.position.clone().add(new T.Vector3(70, 45, 90)),
-          0.05,
+          reduced ? 1 : ease(325),
         );
-        controls.target.lerp(drone.position, 0.08);
+        controls.target.lerp(drone.position, reduced ? 1 : ease(200));
       } else if (p.view === "first-person") {
         camera.position.copy(drone.position).add(new T.Vector3(0, 2, -2));
         controls.target
@@ -476,6 +508,9 @@ export default function DroneScene(props: Props) {
             ),
           );
       }
+      // Damping moves a little per drawn frame. While resting between slow frames it
+      // would creep on for a minute after a drag.
+      controls.enableDamping = rest === 0;
       controls.update();
       renderer.render(scene, camera);
       firstFrame ??= performance.now() - initialized;

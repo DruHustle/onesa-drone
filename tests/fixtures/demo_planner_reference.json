@@ -1,0 +1,17 @@
+{
+  "home": {"lat": 52.52, "lon": 13.405},
+  "cases": [
+    {"aircraft": {"battery": 100, "capacity": 4, "endurance": 35, "category": "multirotor"}, "to": [430, 360], "weight": 1.2, "routes": [{"distance_m": 1180.9, "duration_min": 2.75, "energy_percent": 8.56, "points": 3}, {"distance_m": 1181.7, "duration_min": 2.75, "energy_percent": 8.56, "points": 4}, {"distance_m": 1369.1, "duration_min": 3.08, "energy_percent": 9.6, "points": 3}]},
+    {"aircraft": {"battery": 100, "capacity": 4, "endurance": 35, "category": "multirotor"}, "to": [240, 200], "weight": 2, "routes": [{"distance_m": 710.4, "duration_min": 2.08, "energy_percent": 6.85, "points": 4}, {"distance_m": 710.4, "duration_min": 2.08, "energy_percent": 6.85, "points": 4}, {"distance_m": 762.7, "duration_min": 2.08, "energy_percent": 6.85, "points": 3}]},
+    {"aircraft": {"battery": 100, "capacity": 4, "endurance": 35, "category": "multirotor"}, "to": [-450, 280], "weight": 2.4, "routes": [{"distance_m": 1060.0, "duration_min": 2.58, "energy_percent": 8.71, "points": 2}, {"distance_m": 1250.8, "duration_min": 2.92, "energy_percent": 9.83, "points": 3}, {"distance_m": 1275.5, "duration_min": 2.92, "energy_percent": 9.83, "points": 3}]},
+    {"aircraft": {"battery": 100, "capacity": 4, "endurance": 35, "category": "multirotor"}, "to": [2400, -1500], "weight": 4, "routes": [{"distance_m": 5660.4, "duration_min": 10.25, "energy_percent": 38.07, "points": 2}, {"distance_m": 5719.0, "duration_min": 10.42, "energy_percent": 38.69, "points": 3}, {"distance_m": 5749.1, "duration_min": 10.42, "energy_percent": 38.69, "points": 3}]},
+    {"aircraft": {"battery": 100, "capacity": 4, "endurance": 35, "category": "multirotor"}, "to": [160, 590], "weight": 1.6, "routes": [{"distance_m": 1222.6, "duration_min": 2.92, "energy_percent": 9.33, "points": 2}, {"distance_m": 1223.6, "duration_min": 2.92, "energy_percent": 9.33, "points": 3}, {"distance_m": 1225.1, "duration_min": 2.92, "energy_percent": 9.33, "points": 3}]},
+    {"aircraft": {"battery": 40, "capacity": 8, "endurance": 55, "category": "vtol"}, "to": [406, 334], "weight": 6.2, "routes": [{"distance_m": 1111.1, "duration_min": 2.75, "energy_percent": 6.16, "points": 4}, {"distance_m": 1114.2, "duration_min": 2.75, "energy_percent": 6.16, "points": 3}, {"distance_m": 1283.5, "duration_min": 2.92, "energy_percent": 6.54, "points": 3}]},
+    {"aircraft": {"battery": 40, "capacity": 8, "endurance": 55, "category": "vtol"}, "to": [2700, 1200], "weight": 8, "refused": "Insufficient estimated energy including return and reserve"},
+    {"aircraft": {"battery": 100, "capacity": 4, "endurance": 35, "category": "multirotor"}, "to": [10, 5], "weight": 1, "refused": "Destination must be at least 20 m from home"},
+    {"aircraft": {"battery": 100, "capacity": 4, "endurance": 35, "category": "multirotor"}, "to": [2900, 1200], "weight": 1, "refused": "Outside virtual operating radius"},
+    {"aircraft": {"battery": 100, "capacity": 4, "endurance": 35, "category": "multirotor"}, "to": [430, 360], "weight": 6.2, "refused": "Payload exceeds illustrative aircraft capacity"},
+    {"aircraft": {"battery": 100, "capacity": 5, "endurance": 60, "category": "fixed-wing"}, "to": [430, 360], "weight": 1, "refused": "Fixed-wing delivery requires a qualified runway model; viewer only"},
+    {"aircraft": {"battery": 100, "capacity": 4, "endurance": 35, "category": "multirotor"}, "to": [120, 100], "weight": 1, "refused": "No route satisfies virtual restricted-zone clearance"}
+  ]
+}

@@ -1,3 +1,5 @@
+import { demoPage } from "./demoPage.ts";
+
 let csrf = "";
 let sessionGeneration = 0;
 export class APIError extends Error {
@@ -24,6 +26,9 @@ export async function api<T>(
   body?: unknown,
   idempotency?: string,
 ): Promise<T> {
+  // The demo page answers from its own sample data and never sends a request.
+  if (demoPage)
+    return (await import("./demo/backend.ts")).demoApi<T>(path, method, body);
   const generation = sessionGeneration;
   const response = await fetch("/api/v1" + path, {
     method,

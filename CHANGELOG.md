@@ -1,5 +1,11 @@
 # Changelog
 
+- Add an open demo at `/demo`: the console on invented sample data, without an account.
+  The first page leads with it; sign-in moves to the top right. The demo runs inside
+  the page and sends no API request. The overview now shows the fleet beside the live
+  scene, and the scene rests between frames on computers without a graphics processor.
+  Signed-in people keep the console when they reload its first address.
+
 - Drone web and installed apps return to their own sign-in after Onesa user or administrator registration.
 
 - Hosted Drone requires Company Portal identity at startup. The web sign-in screen keeps local simulation credentials on loopback and offers Portal account creation.

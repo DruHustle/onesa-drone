@@ -116,6 +116,31 @@ test("prebuilt routing keeps API before SPA and no private cache or indexing", a
   await assert.rejects(packageVercel(args), /EEXIST/);
 });
 
+test("the demo address survives a reload and needs nothing beyond its own files", async (t) => {
+  const { args } = await fixture(t);
+  await packageVercel(args);
+  const { routes } = JSON.parse(await readFile(join(args.output, ".vercel/output/config.json")));
+  const answer = (path) => {
+    let filesystem = false;
+    for (const route of routes) {
+      if (route.handle === "filesystem") filesystem = true;
+      else if (route.dest && new RegExp(`^(?:${route.src})$`).test(path)) return { filesystem, dest: route.dest };
+    }
+  };
+  for (const path of ["/demo", "/demo/", "/explore", "/console"])
+    assert.deepEqual(answer(path), { filesystem: true, dest: "/index.html" }, path);
+  const policy = routes.find((route) => route.headers?.["Content-Security-Policy"])
+    .headers["Content-Security-Policy"];
+  assert.match(policy, /script-src 'self'/);
+  assert.match(policy, /connect-src 'self'/);
+  for (const file of ["../frontend/vercel.json", "../frontend/drone/web/vercel.json"]) {
+    const { rewrites } = JSON.parse(await readFile(new URL(file, import.meta.url)));
+    const { source, destination } = rewrites.at(-1);
+    assert.equal(destination, "/index.html", file);
+    assert.match("/demo", new RegExp(`^${source}$`), file);
+  }
+});
+
 test("foreign backend, environment swaps and missing source identities fail before output", async (t) => {
   const { args } = await fixture(t);
   for (const patch of [

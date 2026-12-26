@@ -244,7 +244,9 @@ test("an expected account state is explained without an error alarm", async ({ p
   await expect(secondary.getByRole("link")).toHaveText([
     "Create an Onesa account",
     "Request administrator access",
+    "Explore the demo first",
   ]);
+  await expect(secondary.getByRole("link").last()).toHaveAttribute("href", "/demo");
   const boxes = await secondary.getByRole("link").evaluateAll((links) =>
     links.map((link) => link.getBoundingClientRect().height),
   );
