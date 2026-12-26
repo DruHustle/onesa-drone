@@ -1,4 +1,5 @@
 import { api, APIError } from "./api.ts";
+import { demoPage } from "./demoPage.ts";
 import type { Operations } from "./types";
 
 export type StreamStatus =
@@ -18,6 +19,7 @@ export function subscribeToOperations(
   onStatus: (status: StreamStatus) => void,
   onExpired: () => void,
 ) {
+  if (demoPage) return subscribeToSampleFlights(onSnapshot, onStatus);
   let active: EventSource | null = null;
   let timer: ReturnType<typeof setTimeout>;
   let retries = 0;
@@ -123,4 +125,21 @@ export function subscribeToOperations(
 
   connect();
   return stop;
+}
+
+// The demo's updates come from the simulator inside the page; no stream is opened.
+function subscribeToSampleFlights(
+  onSnapshot: (value: Operations) => void,
+  onStatus: (status: StreamStatus) => void,
+) {
+  let stopped = false;
+  let stop = () => {
+    stopped = true;
+  };
+  void import("./demo/backend.ts")
+    .then(({ subscribeToDemo }) => {
+      if (!stopped) stop = subscribeToDemo(onSnapshot, onStatus);
+    })
+    .catch(() => onStatus("updates unavailable"));
+  return () => stop();
 }

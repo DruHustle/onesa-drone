@@ -1,5 +1,6 @@
 import { useEffect, useId, useRef, useState } from "react";
 import { api, SessionChangedError } from "./api";
+import { AccountNeededError, demoPage } from "./demoPage";
 
 type Preview = {
   mode: "offline-preview";
@@ -104,7 +105,11 @@ function RouteGeometry({ preview }: { preview: Preview }) {
   );
 }
 
-export default function FlightPlanPreview() {
+export default function FlightPlanPreview({
+  onAccountNeeded,
+}: {
+  onAccountNeeded: (reason: string) => void;
+}) {
   const [source, setSource] = useState("");
   const [name, setName] = useState("");
   const [preview, setPreview] = useState<Preview | null>(null);
@@ -159,7 +164,8 @@ export default function FlightPlanPreview() {
       });
       if (current === generation.current) setPreview(result);
     } catch (reason) {
-      if (
+      if (reason instanceof AccountNeededError) onAccountNeeded(reason.message);
+      else if (
         current === generation.current &&
         !(reason instanceof SessionChangedError)
       )
@@ -198,12 +204,13 @@ export default function FlightPlanPreview() {
         />
       </label>
       <p className="fine">
-        At most 12 KiB and 25 items. The file is inspected by this workspace’s
-        API and is not saved. Use synthetic plans only.
+        {demoPage
+          ? "At most 12 KiB and 25 items. In the demo your file never leaves this device; previewing it needs an account."
+          : "At most 12 KiB and 25 items. The file is inspected by this workspace’s API and is not saved. Use synthetic plans only."}
       </p>
       <button
         className="primary"
-        disabled={!source || busy}
+        disabled={(!source && !demoPage) || busy}
         onClick={() => void inspect()}
       >
         {busy ? "Inspecting plan…" : "Preview flight plan"}

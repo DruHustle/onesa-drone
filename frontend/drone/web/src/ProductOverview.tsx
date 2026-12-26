@@ -3,6 +3,7 @@ import SiteFooter from "./SiteFooter";
 import Opening from "./Opening";
 import ProductShot, { type ProductShotName } from "./ProductShot";
 import { featureViews } from "./productEntry";
+import { demoPath } from "./demoPage";
 
 const features = [
   {
@@ -75,7 +76,7 @@ export default function ProductOverview() {
                 <summary>Synthetic example</summary>
                 <p>{feature.example}</p>
               </details>
-              <a href={`/console?view=${feature.id}`}>Open {feature.title}</a>
+              <a href={`${demoPath}?view=${feature.id}`}>Open {feature.title} in the demo</a>
             </li>
           ))}
         </ul>

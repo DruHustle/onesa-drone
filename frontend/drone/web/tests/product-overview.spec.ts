@@ -16,12 +16,14 @@ test("anonymous visitors can explore synthetic examples without an API", async (
   );
   expect(requests).toEqual([]);
   await page.unroute("**/api/**");
-  await page.getByRole("link", { name: "Open Fleet" }).click();
-  await expect(page).toHaveURL(/\/console\?view=fleet$/);
+  // Feature cards open the matching demo screen; signing in stays one click away.
+  await expect(page.getByRole("link", { name: "Open Fleet in the demo" })).toHaveAttribute("href", "/demo?view=fleet");
+  await page.getByRole("link", { name: "Sign in", exact: true }).click();
+  await expect(page).toHaveURL(/\/console$/);
   await expect(page.getByRole("heading", { name: "Sign in to your workspace" })).toBeVisible();
 });
 
-test("the public overview leads with sign-in and stays accessible on a phone", async ({ page }) => {
+test("the public overview leads with the demo, keeps sign-in in view and stays accessible on a phone", async ({ page }) => {
   await page.route("**/api/**", route => route.abort());
   await page.setViewportSize({ width: 390, height: 844 });
   await page.goto("/explore");
@@ -30,6 +32,10 @@ test("the public overview leads with sign-in and stays accessible on a phone", a
   const signIn = await nav.getByRole("link", { name: "Sign in" }).boundingBox();
   expect(signIn!.y + signIn!.height).toBeLessThan(844);
   expect(signIn!.height).toBeGreaterThanOrEqual(44);
+  const start = page.getByRole("navigation", { name: "Get started" });
+  await expect(start.getByRole("link").first()).toHaveText("Explore the demo");
+  const demo = await start.getByRole("link", { name: "Explore the demo" }).boundingBox();
+  expect(demo!.y + demo!.height).toBeLessThan(844);
   await expect(page.getByRole("link", { name: "Privacy" })).toHaveAttribute("href", "https://onesa.eu/en/privacy");
   expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
   // Visual first: every product screen is described, sized and actually loads.

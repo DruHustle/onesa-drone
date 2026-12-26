@@ -39,6 +39,7 @@ PostgreSQL. See docs/architecture/decisions.md and docs/engineering/local-develo
   with an inspection camera, static previews, source attribution and graphics recovery.
   The local derivatives add visual detail only; they do not validate flight physics.
 - Read-only operational assistant, analytics, incidents and service health observations.
+- Open demo at `/demo`: the same console on invented sample data, without an account.
 - Offline QGroundControl flight-plan inspection with an explicit PX4/ArduPilot
   navigation subset, local geometry and virtual-policy findings. No device commands.
 
