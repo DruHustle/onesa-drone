@@ -1,5 +1,8 @@
 # Changelog
 
+- Installed app: the keyboard no longer covers the field being filled in, on Android and iPhone.
+  The page moves up to it; the tab bar stays behind the keyboard.
+
 - Add an open demo at `/demo`: the console on invented sample data, without an account.
   The first page leads with it; sign-in moves to the top right. The demo runs inside
   the page and sends no API request. The overview now shows the fleet beside the live
