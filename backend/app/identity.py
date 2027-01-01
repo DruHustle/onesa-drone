@@ -26,6 +26,13 @@ class ManagedMembership(ManagedMembershipBase):
 TRANSACTION_SECONDS = 300
 TRANSACTION_COOKIE = "drone_identity_transaction"
 TRANSACTION_COOKIE_PATH = "/api/v1/auth/identity"
+# The exact sentence Onesa Identity sends while an email address is unconfirmed.
+EMAIL_UNVERIFIED = "Onesa email verification is required."
+
+
+def email_unverified(error, description):
+    """Recognise one known refusal. Upstream text is only compared, never kept or shown."""
+    return error == "access_denied" and description == EMAIL_UNVERIFIED
 
 
 class IdentityTransaction(IdentityBase):

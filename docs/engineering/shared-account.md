@@ -2,9 +2,10 @@
 
 The optional shared sign-in uses the existing Company Portal as the account
 authority for AI Platform, Company Portal, Drone and Robot. A person registers
-once. The central administrator assigns application access and Drone workspace
-memberships; Drone never creates another password or matches an existing local
-account by email. A centrally granted Onesa administrator can administer Drone
+once. Onesa Identity gives a person with a confirmed email address the lowest
+Drone role at the first sign-in. The central administrator assigns higher roles
+and Drone workspace memberships; Drone never creates another password or matches
+an existing local account by email. A centrally granted Onesa administrator can administer Drone
 and explicitly select an existing workspace. Simulation and safety checks remain
 in force for every role.
 
@@ -23,10 +24,19 @@ No credentials or bearer tokens pass through frontend JavaScript or local storag
 A normal account with one authorized Drone membership opens that workspace. A
 person with several memberships chooses a workspace. An Onesa administrator
 always makes an explicit workspace choice, even if only one is present. An
-account without a membership sees an access-request explanation rather than a
-second signup form. Changing workspace rotates CSRF state, clears previous
+account without a membership is told that it is ready and that aircraft appear
+once it is added to a workspace, with a way to the open demo and to Onesa's
+contact page. Changing workspace rotates CSRF state, clears previous
 workspace data/drafts, closes the prior telemetry stream and records the change
 in the selected tenant's audit chain.
+
+When Onesa refuses a sign-in, the callback compares the refusal with the one
+known sentence for an unconfirmed email address and returns a fixed code:
+`identity_email_unverified` for that sentence, `identity_access_denied` for every
+other `access_denied`. The refusal text itself is never shown, logged by the
+handler or put into an address. The installed apps receive the same
+`identity_email_unverified` code and `identity_cancelled` for everything else.
+A website or app that does not know a code shows its general sign-in notice.
 
 The administration page links to central account and membership management. It
 does not provision a second Drone password. **Sign out of Onesa** revokes all

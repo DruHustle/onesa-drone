@@ -55,6 +55,9 @@
   padding: 22px;
   border-radius: 6px;
 }
+.identity-empty .button-link {
+  justify-self: start;
+}
 .identity-role {
   color: var(--onesa-accent);
   font-weight: 600;
