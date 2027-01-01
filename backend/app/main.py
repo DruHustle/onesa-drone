@@ -26,6 +26,7 @@ from . import onesa_identity as identity_protocol
 from .identity import (
     IdentityService,
     IdentitySession,
+    email_unverified,
     public_account,
     TRANSACTION_COOKIE,
     TRANSACTION_COOKIE_PATH,
@@ -454,12 +455,17 @@ def create_app(settings=None):
                 raise identity_protocol.IdentityError(
                     "identity_callback_invalid", "Sign-in has expired. Please start again"
                 )
+            unverified = email_unverified(error, request.query_params.get("error_description", ""))
             if is_mobile_state(state):
-                return mobile_callback(identity_service, state, code, error)
+                return mobile_callback(identity_service, state, code, error, unverified)
             pending = identity_service.consume(state, request.cookies.get(TRANSACTION_COOKIE, ""))
+            if unverified:
+                raise identity_protocol.IdentityError(
+                    "identity_email_unverified", "Confirm your email address first"
+                )
             if error == "access_denied":
-                # The account service refused this product (for example an unverified
-                # email or no Drone access). Never echo the upstream description.
+                # The account service refused this product (for example access was
+                # removed). Never echo the upstream description.
                 raise identity_protocol.IdentityError("identity_access_denied", "Onesa did not allow Drone access")
             if error:
                 raise identity_protocol.IdentityError("identity_cancelled", "Sign-in was cancelled")

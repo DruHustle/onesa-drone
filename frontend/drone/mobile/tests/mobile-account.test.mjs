@@ -6,6 +6,7 @@ import {
   ACCOUNT_UNAVAILABLE,
   ACCOUNT_UNEXPECTED,
   CALLBACK,
+  EMAIL_UNVERIFIED,
   SESSION_KEY,
   SESSION_STORE_FAILED,
   SESSION_STORE_RETRY_DELAYS_MS,
@@ -114,6 +115,35 @@ test("interruption, wrong callback, duplicate code and changed state discard the
     await assert.rejects(signIn(async () => result, request));
     assert.equal(requests.length, 1);
   }
+});
+test("an unconfirmed email address names the next step and discards the exchange", async () => {
+  for (const [error, notice] of [
+    ["identity_email_unverified", EMAIL_UNVERIFIED],
+    ["identity_cancelled", "Sign-in was interrupted. Start again."],
+    ["a_code_from_a_newer_server", "Sign-in was interrupted. Start again."],
+  ]) {
+    const { request, requests } = provider();
+    const refused = await signIn(
+      async (_url, callback) => ({
+        type: "success",
+        url: callback + "?state=" + state + "&error=" + error,
+      }),
+      request,
+    ).catch((failure) => failure);
+    assert.equal(accountNotice(refused), notice);
+    assert.equal(requests.length, 1);
+  }
+  const { request } = provider();
+  await assert.rejects(
+    signIn(
+      async (_url, callback) => ({
+        type: "success",
+        url: callback + "?state=another&error=identity_email_unverified",
+      }),
+      request,
+    ),
+    /could not be confirmed/,
+  );
 });
 test("existing device drafts and each Portal subject use separate stable storage", async () => {
   const data = new Map([["draft", "device-only"]]);

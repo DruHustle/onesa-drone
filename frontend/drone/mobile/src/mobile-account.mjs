@@ -113,12 +113,15 @@ export const ACCOUNT_UNAVAILABLE =
 export const ACCOUNT_TIMEOUT = "Onesa did not answer in time. Try again.";
 export const ACCOUNT_UNEXPECTED =
   "The Onesa account action did not complete. Try again.";
+export const EMAIL_UNVERIFIED =
+  "Confirm your email address first. Open the link in our email, then sign in again.";
 export const SESSION_STORE_FAILED =
   "This device could not keep your Onesa sign-in. Sign in again.";
 const FIXED_NOTICES = new Set([
   ACCOUNT_UNAVAILABLE,
   ACCOUNT_TIMEOUT,
   ACCOUNT_UNEXPECTED,
+  EMAIL_UNVERIFIED,
   SESSION_STORE_FAILED,
   "Your Onesa session or workspace access has changed. Sign in again.",
   "Invalid sign-in response.",
@@ -217,6 +220,8 @@ export async function signIn(openBrowser, request = requestAccount) {
     back.searchParams.get("state") !== start.state
   )
     throw Error("Sign-in could not be confirmed. Start again.");
+  if (back.searchParams.get("error") === "identity_email_unverified")
+    throw Error(EMAIL_UNVERIFIED);
   const codes = back.searchParams.getAll("code");
   if (
     back.searchParams.has("error") ||

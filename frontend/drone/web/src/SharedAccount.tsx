@@ -1,7 +1,8 @@
 import { useEffect, useState } from "react";
 import { api } from "./api";
 import type { User, Workspace } from "./types";
-import SiteFooter from "./SiteFooter";
+import { demoPath } from "./demoPage";
+import SiteFooter, { siteLinks } from "./SiteFooter";
 import BrandLockup from "./BrandLockup";
 
 export type NoticeTone = "info" | "success" | "error";
@@ -9,8 +10,10 @@ export type NoticeTone = "info" | "success" | "error";
 const errors: Record<string, string> = {
   identity_cancelled:
     "Sign-in was cancelled. You can try again when you are ready.",
+  identity_email_unverified:
+    "Confirm your email address first. Open the link in our email, then sign in again.",
   identity_access_denied:
-    "Onesa did not open Drone for this account. Verify your email address if you have just registered, then ask an administrator for Drone access.",
+    "Onesa did not open Drone for this account. If you have just signed up, confirm your email address first. Otherwise, try again in a few minutes or ask an administrator.",
   identity_callback_invalid:
     "That sign-in link has expired. Start again to continue.",
   identity_rejected: "Your Onesa session has ended. Sign in again to continue.",
@@ -30,6 +33,7 @@ const errors: Record<string, string> = {
 // Expected states that need the person's next step, not an error colour.
 const informational = new Set([
   "identity_cancelled",
+  "identity_email_unverified",
   "identity_rejected",
   "identity_reauthentication_required",
   "identity_mfa_required",
@@ -108,23 +112,30 @@ export function WorkspaceChooser({
       active = false;
     };
   }, [user.id, attempt]);
+  // A new account has no workspace, and nobody to ask for one yet.
+  const newcomer =
+    !loading && !error && !workspaces.length && !user.global_admin;
   return (
     <main className="identity-workspace" aria-labelledby="workspace-title">
       <a className="wordmark" href="/">
         <BrandLockup />
       </a>
       <p className="eyebrow">YOUR ONESA ACCOUNT</p>
-      <h1 id="workspace-title">Choose your workspace</h1>
+      <h1 id="workspace-title">
+        {newcomer ? "Your account is ready" : "Choose your workspace"}
+      </h1>
       <p>
         Signed in as <strong>{user.email}</strong>.
       </p>
       {user.global_admin && (
         <p className="identity-role">Onesa administrator · All applications</p>
       )}
-      <p>
-        Each workspace keeps its fleet, missions and access separate. Changing
-        workspace clears open drafts.
-      </p>
+      {!newcomer && (
+        <p>
+          Each workspace keeps its fleet, missions and access separate. Changing
+          workspace clears open drafts.
+        </p>
+      )}
       {loading ? (
         <p role="status">Loading your workspaces…</p>
       ) : error ? (
@@ -159,13 +170,25 @@ export function WorkspaceChooser({
             {busy ? "Opening workspace…" : "Open workspace"}
           </button>
         </form>
+      ) : newcomer ? (
+        <section className="identity-empty">
+          <p>
+            Aircraft and their live telemetry appear here once you are added to
+            a workspace. Until then, explore the demo with sample data.
+          </p>
+          <a className="primary button-link" href={demoPath}>
+            Explore the demo
+          </a>
+          <p>
+            Need a workspace? <a href={siteLinks[0].href}>Contact us</a>.
+          </p>
+        </section>
       ) : (
         <section className="identity-empty">
           <h2>Your account is ready</h2>
           <p>
-            {user.global_admin
-              ? "No Drone workspace is available yet. An existing simulation workspace must be configured before operations can open."
-              : "Ask your Onesa administrator to add you to a Drone workspace. You do not need another account."}
+            No Drone workspace is available yet. An existing simulation
+            workspace must be configured before operations can open.
           </p>
         </section>
       )}

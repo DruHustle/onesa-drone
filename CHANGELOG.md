@@ -1,5 +1,10 @@
 # Changelog
 
+- First sign-in: a person who has not confirmed the email address yet is told to open the
+  link in the email, on the website and, from the next app build, in the installed apps. A new account without a
+  workspace now reads "Your account is ready", with a way to the demo and to Onesa's
+  contact page, instead of being sent to an administrator.
+
 - Installed app: the keyboard no longer covers the field being filled in, on Android and iPhone.
   The page moves up to it; the tab bar stays behind the keyboard.
 

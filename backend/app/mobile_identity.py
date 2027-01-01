@@ -23,7 +23,7 @@ def is_mobile_state(state):
     return bool(re.fullmatch(r"mobile_[a-zA-Z0-9_-]{43}", state))
 
 
-def mobile_callback(service, state, code, error):
+def mobile_callback(service, state, code, error, unverified):
     # The external browser never obtains the proof returned to the native client.
     # Route only live app-initiated transactions to the fixed registered scheme.
     with service.store.session() as db:
@@ -31,7 +31,12 @@ def mobile_callback(service, state, code, error):
         if not tx or tx.expires <= time.time():
             raise protocol.IdentityError("identity_callback_invalid", "Sign-in expired. Start again")
     if error or not code or len(code) > 4096:
-        params = {"state": state, "error": "identity_cancelled"}
+        # Apps treat every error alike unless they know the code, so installed
+        # versions keep their notice and newer ones can name the next step.
+        params = {
+            "state": state,
+            "error": "identity_email_unverified" if unverified else "identity_cancelled",
+        }
     else:
         params = {"state": state, "code": code}
     return RedirectResponse("onesadrone://account/callback?" + urlencode(params), status_code=303)

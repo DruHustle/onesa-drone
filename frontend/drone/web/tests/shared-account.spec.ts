@@ -33,12 +33,17 @@ async function identityUI(
   page: Page,
   options: {
     signedIn?: boolean;
+    newcomer?: boolean;
     memberships?: boolean;
     partialLogout?: boolean;
     workspace?: string;
   } = {},
 ) {
-  let user = { ...account, tenant_id: options.workspace ?? account.tenant_id };
+  let user = {
+    ...account,
+    ...(options.newcomer ? { role: "viewer", global_admin: false } : {}),
+    tenant_id: options.workspace ?? account.tenant_id,
+  };
   let signedIn = options.signedIn;
   const writes: Array<{ path: string; body: unknown }> = [];
   await page.addInitScript((value) => {
@@ -262,14 +267,27 @@ test("global administrator explicitly chooses a workspace and can switch it", as
   ).toBeVisible();
 });
 
-test("missing workspace access is explained without asking for another signup", async ({
+test("a newcomer without a workspace is welcomed and can open the demo", async ({
   page,
 }) => {
-  await identityUI(page, { signedIn: true, memberships: false });
+  await identityUI(page, { signedIn: true, newcomer: true, memberships: false });
   await page.setViewportSize({ width: 390, height: 844 });
   await page.goto("/");
   await expect(
-    page.getByRole("heading", { name: "Your account is ready" }),
+    page.getByRole("heading", { level: 1, name: "Your account is ready" }),
+  ).toBeVisible();
+  await expect(
+    page.getByRole("heading", { name: "Choose your workspace" }),
+  ).toHaveCount(0);
+  await expect(
+    page.getByText("appear here once you are added to a workspace"),
+  ).toBeVisible();
+  await expect(page.getByText(/ask your onesa administrator/i)).toHaveCount(0);
+  await expect(
+    page.getByRole("link", { name: "Contact us" }),
+  ).toHaveAttribute("href", "https://onesa.eu/en/contact");
+  await expect(
+    page.getByRole("button", { name: "Sign out of Onesa", exact: true }),
   ).toBeVisible();
   await expect(
     page.getByRole("button", { name: "Open workspace", exact: true }),
@@ -282,14 +300,69 @@ test("missing workspace access is explained without asking for another signup", 
       () => document.documentElement.scrollWidth <= innerWidth,
     ),
   ).toBe(true);
-  expect(
-    (
-      await new AxeBuilder({ page })
-        .withTags(["wcag2a", "wcag2aa", "wcag21aa"])
-        .analyze()
-    ).violations,
-  ).toEqual([]);
+  for (const colorScheme of ["light", "dark"] as const) {
+    await page.emulateMedia({ colorScheme, reducedMotion: "reduce" });
+    expect(
+      (
+        await new AxeBuilder({ page })
+          .withTags(["wcag2a", "wcag2aa", "wcag21aa"])
+          .analyze()
+      ).violations,
+    ).toEqual([]);
+    await page.screenshot({
+      path: test.info().outputPath(`newcomer-${colorScheme}-390.png`),
+      fullPage: true,
+    });
+  }
+  await page.getByRole("link", { name: "Explore the demo" }).click();
+  await expect(page).toHaveURL(/\/demo$/);
+  await expect(
+    page.getByRole("complementary", { name: "Demo" }),
+  ).toBeVisible();
 });
+
+test("an Onesa administrator without any workspace sees what has to be configured", async ({
+  page,
+}) => {
+  await identityUI(page, { signedIn: true, memberships: false });
+  await page.goto("/");
+  await expect(
+    page.getByText("An existing simulation workspace must be configured"),
+  ).toBeVisible();
+  await expect(
+    page.getByRole("heading", { level: 1, name: "Choose your workspace" }),
+  ).toBeVisible();
+  await expect(page.getByRole("link", { name: "Explore the demo" })).toHaveCount(0);
+});
+
+for (const [code, role, text] of [
+  [
+    "identity_email_unverified",
+    "status",
+    "Confirm your email address first. Open the link in our email, then sign in again.",
+  ],
+  [
+    "identity_access_denied",
+    "alert",
+    "Onesa did not open Drone for this account. If you have just signed up, confirm your email address first. Otherwise, try again in a few minutes or ask an administrator.",
+  ],
+  // The API can be released before the website and send a code this page does not know.
+  [
+    "identity_from_a_newer_api",
+    "alert",
+    "Sign-in could not be completed. Please try again.",
+  ],
+] as const) {
+  test(`a refused sign-in explains ${code}`, async ({ page }) => {
+    await identityUI(page);
+    await page.goto("/?account_error=" + code);
+    await expect(page.getByRole(role)).toHaveText(text);
+    await expect(page).toHaveURL(/\/$/);
+    await expect(
+      page.getByRole("button", { name: "Sign in with Onesa" }),
+    ).toBeEnabled();
+  });
+}
 
 test("callback failure is readable and removes the transient query from browser history", async ({
   page,

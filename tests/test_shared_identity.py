@@ -390,20 +390,45 @@ def test_callback_rejects_foreign_issuer_unknown_fields_and_duplicates(shared, p
     assert not shared["state"]["exchanges"]
 
 
-@pytest.mark.parametrize(
-    ("error", "code"),
-    [("access_denied", "identity_access_denied"), ("login_required", "identity_cancelled")],
-)
-def test_provider_refusal_is_reported_without_exchanging_or_echoing_upstream_text(shared, error, code):
+UNVERIFIED = "Onesa email verification is required."
+REFUSALS = [
+    ("access_denied", UNVERIFIED, "identity_email_unverified"),
+    ("access_denied", "Onesa access is unavailable for this application.", "identity_access_denied"),
+    ("access_denied", UNVERIFIED + " <script>secret</script>", "identity_access_denied"),
+    ("access_denied", "<script>secret</script>", "identity_access_denied"),
+    ("access_denied", None, "identity_access_denied"),
+    ("login_required", UNVERIFIED, "identity_cancelled"),
+    ("login_required", "<script>secret</script>", "identity_cancelled"),
+]
+
+
+def refuse(client, state, error, description):
+    params = {"state": state, "error": error}
+    if description is not None:
+        params["error_description"] = description
+    return client.get("/api/v1/auth/identity/callback", params=params, follow_redirects=False)
+
+
+@pytest.mark.parametrize(("error", "description", "code"), REFUSALS)
+def test_provider_refusal_is_reported_without_exchanging_or_echoing_upstream_text(
+    shared, error, description, code
+):
     query = begin(shared)
-    response = shared["client"].get(
-        "/api/v1/auth/identity/callback",
-        params={"state": query["state"][0], "error": error, "error_description": "<script>secret</script>"},
-        follow_redirects=False,
-    )
+    response = refuse(shared["client"], query["state"][0], error, description)
     assert response.headers["location"] == "/?account_error=" + code
     assert not shared["state"]["exchanges"]
     assert shared["client"].get("/api/v1/auth/me").status_code == 401
+
+
+@pytest.mark.parametrize(("error", "description", "code"), REFUSALS)
+def test_native_refusal_names_only_an_unconfirmed_email_address(shared, error, description, code):
+    client = shared["client"]
+    state = client.post("/api/v1/auth/mobile/start").json()["state"]
+    response = refuse(client, state, error, description)
+    assert response.status_code == 303
+    expected = code if code == "identity_email_unverified" else "identity_cancelled"
+    assert response.headers["location"] == f"onesadrone://account/callback?state={state}&error={expected}"
+    assert not shared["state"]["exchanges"]
 
 
 def test_admin_step_up_uses_real_auth_time_and_preserves_chosen_workspace(shared):
