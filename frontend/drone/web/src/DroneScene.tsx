@@ -387,6 +387,9 @@ export default function DroneScene(props: Props) {
         dirty = true;
         signature = nextSignature;
       }
+      // Not with the drawing below: on a slow computer the next picture can be half a
+      // second away, and a key or drag right after choosing Orbit would be lost.
+      controls.enabled = p.view === "orbit";
       if (!continuous && !dirty) return;
       const shadows = !low && !reduced;
       if (renderer.shadowMap.enabled !== shadows) {
@@ -480,7 +483,6 @@ export default function DroneScene(props: Props) {
       );
       ambient.intensity = p.night ? 0.65 : 2.5;
       sun.intensity = p.night ? 0.4 : 3;
-      controls.enabled = p.view === "orbit";
       if (p.view === "environment") {
         camera.position.set(95, 55, 50);
         controls.target.set(52, 5, -20);
