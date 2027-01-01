@@ -1,23 +1,23 @@
-// The first view of Onesa Drone: one original illustration, one line, one action. The artwork
-// is rendered by Onesa (no photograph, no real aircraft) and always sits on a dark ink, so the
-// copy keeps its contrast in both colour schemes.
+// The first view of Onesa Drone: one picture, one line, one action. The picture is AI-generated
+// for Onesa: it looks like a photograph but shows no real place, flight or aircraft. It always
+// sits on a dark ink, so the copy keeps its contrast in both colour schemes.
 import BrandLockup from "./BrandLockup";
 import { demoPath } from "./demoPage";
 
 export const openingAlt =
-  "Illustration of a simulated Onesa drone carrying a parcel above a city at dusk, its planned route leading to a lit rooftop landing pad.";
+  "Illustration: a simulated delivery drone carrying a white box above woods and a river at sunrise.";
 
 export function OpeningArt({ className = "opening-art", alt = openingAlt }: { className?: string; alt?: string }) {
   return (
     <picture className={className}>
-      <source media="(max-width: 47.99rem)" srcSet="/opening/drone-portrait.webp" width={1080} height={1350} />
+      <source media="(orientation: portrait) and (max-width: 63.99rem)" srcSet="/opening/drone-portrait-1024.webp" width={1024} height={1536} />
       <img
-        src="/opening/drone-1440.webp"
-        srcSet="/opening/drone-1440.webp 1440w, /opening/drone-2200.webp 2200w"
-        sizes="100vw"
+        src="/opening/drone-wide-1536.webp"
+        srcSet="/opening/drone-wide-1024.webp 1024w, /opening/drone-wide-1536.webp 1536w"
+        sizes="(min-aspect-ratio: 3/2) 100vw, 150vh"
         alt={alt}
-        width={2200}
-        height={1376}
+        width={1536}
+        height={1024}
         fetchPriority="high"
         decoding="async"
       />

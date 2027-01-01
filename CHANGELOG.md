@@ -1,5 +1,10 @@
 # Changelog
 
+- First page, sign-in page and installed app: a photo-like picture of a delivery drone at sunrise
+  replaces the computer-graphics city. The pictures are AI-generated for Onesa and show no real
+  place, flight or aircraft. Headline, layout and buttons are unchanged. The installed app shows
+  it from its next build.
+
 - First sign-in: a person who has not confirmed the email address yet is told to open the
   link in the email, on the website and, from the next app build, in the installed apps. A new account without a
   workspace now reads "Your account is ready", with a way to the demo and to Onesa's

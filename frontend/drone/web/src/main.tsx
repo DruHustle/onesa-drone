@@ -708,14 +708,24 @@ function App() {
     return (
       <div className={sharedAccount ? "login login-shared" : "login"}>
         <div className="login-visual">
-          <img
-            className="login-art"
-            src="/opening/drone-portrait.webp"
-            alt={openingAlt}
-            width={1080}
-            height={1350}
-            decoding="async"
-          />
+          <picture>
+            {/* The low band on phones and tablets fits the wide picture: the drone stays clear of the words. */}
+            <source
+              media="(max-width: 850px)"
+              srcSet="/opening/drone-wide-1024.webp 1024w, /opening/drone-wide-1536.webp 1536w"
+              sizes="100vw"
+              width={1536}
+              height={1024}
+            />
+            <img
+              className="login-art"
+              src="/opening/drone-portrait-1024.webp"
+              alt={openingAlt}
+              width={1024}
+              height={1536}
+              decoding="async"
+            />
+          </picture>
           <span className="wordmark">
             <BrandLockup />
           </span>
