@@ -52,6 +52,20 @@ export function OpeningLink({ children, onPress, theme, disabled = false, role =
   );
 }
 
+// A quiet way in under the main buttons: what it does, and one line on what to expect.
+export function OpeningAside({ title, hint, onPress, theme }) {
+  return (
+    <Pressable
+      accessibilityRole="link"
+      onPress={onPress}
+      style={({ pressed }) => [styles.aside, pressed && { opacity: 0.6 }]}
+    >
+      <Text maxFontSizeMultiplier={1.6} style={[styles.buttonText, { color: theme.text }]}>{title}</Text>
+      <Text style={[styles.asideHint, { color: theme.soft }]}>{hint}</Text>
+    </Pressable>
+  );
+}
+
 export default function Opening({ art, theme, lockup, title, lead, note, children, links }) {
   const { width, height, fontScale } = useWindowDimensions();
   const insets = useSafeAreaInsets();
@@ -101,7 +115,7 @@ export default function Opening({ art, theme, lockup, title, lead, note, childre
         bounces={false}
       >
         <View style={styles.lockup}>{lockup}</View>
-        <View style={[styles.copy, { marginTop: wide ? 24 : artHeight * 0.45 }]}>
+        <View style={[styles.copy, { marginTop: wide ? 24 : artHeight * 0.34 }]}>
           {/* Keeps the words readable over the artwork when a notice or large text moves them up. */}
           {!wide && (
             <View pointerEvents="none" style={[styles.shade, { left: -width, right: -width, bottom: -height }]}>
@@ -140,6 +154,8 @@ const styles = StyleSheet.create({
   actions: { marginTop: 24, gap: 10 },
   button: { minHeight: 54, paddingHorizontal: 24, paddingVertical: 14, borderRadius: 28, alignItems: "center", justifyContent: "center" },
   buttonText: { fontSize: 17, fontWeight: "700", textAlign: "center" },
+  aside: { minHeight: 54, paddingVertical: 6, alignItems: "center", justifyContent: "center" },
+  asideHint: { marginTop: 2, fontSize: 14, lineHeight: 20, textAlign: "center" },
   note: { marginTop: 16, fontSize: 14, lineHeight: 20 },
   links: { marginTop: 10, flexDirection: "row", flexWrap: "wrap", columnGap: 20 },
   link: { minHeight: 44, justifyContent: "center" },

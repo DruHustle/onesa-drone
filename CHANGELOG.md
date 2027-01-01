@@ -1,5 +1,9 @@
 # Changelog
 
+- Installed app, from its next build: the first screen has a quiet "Look around first" button. It opens
+  the demo with sample data in the browser and needs no account. The headline and buttons sit a little
+  higher, so everything still fits on a common phone.
+
 - First page, sign-in page and installed app: a photo-like picture of a delivery drone at sunrise
   replaces the computer-graphics city. The pictures are AI-generated for Onesa and show no real
   place, flight or aircraft. Headline, layout and buttons are unchanged. The installed app shows

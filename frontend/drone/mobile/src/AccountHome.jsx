@@ -1,12 +1,13 @@
 import { registerWithOnesa } from "../registration.mjs";
 import React, { useMemo, useEffect, useRef, useState } from "react";
-import { AppState, Linking, Platform, ScrollView, Text, View } from "react-native";
+import { Alert, AppState, Linking, Platform, ScrollView, Text, View } from "react-native";
 import { SafeAreaView } from "react-native-safe-area-context";
 import * as SecureStore from "expo-secure-store";
 import * as WebBrowser from "expo-web-browser";
 import { Body, Button, Panel, styles } from "./field-ui.jsx";
 import BrandLockup from "./BrandLockup.jsx";
-import Opening, { OpeningButton, OpeningLink } from "./Opening.jsx";
+import Opening, { OpeningAside, OpeningButton, OpeningLink } from "./Opening.jsx";
+import { openDemo } from "./demo.mjs";
 import {
   SESSION_KEY, accountNotice, createAccountRefresh, requestAccount, saveSession, signIn, verifyAccount,
 } from "./mobile-account.mjs";
@@ -197,6 +198,8 @@ export default function AccountHome({ colors, children }) {
               <OpeningButton theme={openingTheme} kind="secondary" disabled={working || locked} onPress={() => { setNotice(""); setOpened(false); }}>
                 Plan on this device
               </OpeningButton>
+              <OpeningAside theme={openingTheme} title="Look around first" hint="Demo with sample data. No account needed."
+                onPress={() => openDemo((url) => Linking.openURL(url), Alert.alert)} />
             </>
           )}
         </Opening>
