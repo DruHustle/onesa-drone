@@ -4,6 +4,11 @@
   the demo with sample data in the browser and needs no account. The headline and buttons sit a little
   higher, so everything still fits on a common phone.
 
+- First page: three examples now say what the product does. An aircraft below the 25% battery
+  reserve is listed for a recharge and gets no delivery, a delivery that would use up the reserve
+  gets no route, and a replay shows when the simulated link is lost. They spoke of an aircraft held
+  for a battery inspection, a route marked for review and a last known reading, which Drone does not have.
+
 - First page, sign-in page and installed app: a photo-like picture of a delivery drone at sunrise
   replaces the computer-graphics city. The pictures are AI-generated for Onesa and show no real
   place, flight or aircraft. Headline, layout and buttons are unchanged. The installed app shows

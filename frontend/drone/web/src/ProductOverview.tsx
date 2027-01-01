@@ -12,7 +12,7 @@ const features = [
     description: "Know which simulated aircraft is ready.",
     image: "fleet",
     alt: "Illustrative aircraft registry: two simulated multirotors marked available, with battery and payload.",
-    example: "Demo aircraft D-14 is waiting for a battery inspection. The fleet view shows its maintenance status before it can be assigned.",
+    example: "Demo aircraft D-14 is at 21% battery, below the 25% reserve. The dashboard asks for a recharge, and no delivery can be planned with it until then.",
   },
   {
     id: "route",
@@ -20,7 +20,7 @@ const features = [
     description: "Test illustrative routes against your limits.",
     image: "route",
     alt: "A simulated delivery in flight, with its lifecycle, round-trip distance, duration and energy reserve.",
-    example: "A sample route is flagged for review because it reaches the destination with too little simulated battery reserve.",
+    example: "A sample delivery gets no route, because the flight there and back would leave too little simulated battery.",
   },
   {
     id: "simulation",
@@ -36,7 +36,7 @@ const features = [
     description: "Replay any simulated flight, moment by moment.",
     image: "telemetry",
     alt: "Simulation telemetry mid-flight: 60 m altitude, 10 m/s, 96.6% battery and payload aboard, with replay controls.",
-    example: "A sample replay shows where an aircraft stopped reporting and keeps the last known reading labelled with its timestamp.",
+    example: "A sample replay shows the moment the simulated link to an aircraft is lost. Every reading carries the time it was recorded.",
   },
 ] as const satisfies ReadonlyArray<{
   id: keyof typeof featureViews;
