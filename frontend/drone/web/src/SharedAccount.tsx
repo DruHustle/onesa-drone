@@ -13,7 +13,7 @@ const errors: Record<string, string> = {
   identity_email_unverified:
     "Confirm your email address first. Open the link in our email, then sign in again.",
   identity_access_denied:
-    "Onesa did not open Drone for this account. Ask an administrator for Drone access.",
+    "Onesa did not open Drone for this account. If you have just signed up, confirm your email address first. Otherwise, try again in a few minutes or ask an administrator.",
   identity_callback_invalid:
     "That sign-in link has expired. Start again to continue.",
   identity_rejected: "Your Onesa session has ended. Sign in again to continue.",

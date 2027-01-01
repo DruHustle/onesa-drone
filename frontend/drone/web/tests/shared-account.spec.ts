@@ -344,7 +344,7 @@ for (const [code, role, text] of [
   [
     "identity_access_denied",
     "alert",
-    "Onesa did not open Drone for this account. Ask an administrator for Drone access.",
+    "Onesa did not open Drone for this account. If you have just signed up, confirm your email address first. Otherwise, try again in a few minutes or ask an administrator.",
   ],
   // The API can be released before the website and send a code this page does not know.
   [
