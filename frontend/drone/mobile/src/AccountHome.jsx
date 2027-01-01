@@ -6,7 +6,7 @@ import * as SecureStore from "expo-secure-store";
 import * as WebBrowser from "expo-web-browser";
 import { Body, Button, Panel, styles } from "./field-ui.jsx";
 import BrandLockup from "./BrandLockup.jsx";
-import Opening, { OpeningAside, OpeningButton, OpeningLink } from "./Opening.jsx";
+import Opening, { OpeningButton, OpeningLink } from "./Opening.jsx";
 import { openDemo } from "./demo.mjs";
 import {
   SESSION_KEY, accountNotice, createAccountRefresh, requestAccount, saveSession, signIn, verifyAccount,
@@ -198,8 +198,10 @@ export default function AccountHome({ colors, children }) {
               <OpeningButton theme={openingTheme} kind="secondary" disabled={working || locked} onPress={() => { setNotice(""); setOpened(false); }}>
                 Plan on this device
               </OpeningButton>
-              <OpeningAside theme={openingTheme} title="Look around first" hint="Demo with sample data. No account needed."
-                onPress={() => openDemo((url) => Linking.openURL(url), Alert.alert)} />
+              <OpeningButton theme={openingTheme} kind="quiet" role="link"
+                onPress={() => openDemo((url) => Linking.openURL(url), Alert.alert)}>
+                Look around first
+              </OpeningButton>
             </>
           )}
         </Opening>

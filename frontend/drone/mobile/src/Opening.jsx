@@ -14,21 +14,22 @@ const fade = (ink, wide, bar) => wide
   ? `linear-gradient(90deg, ${ink}00 55%, ${ink} 100%)`
   : `linear-gradient(180deg, ${ink}F0 0%, ${ink}C4 ${bar}%, ${ink}00 ${bar + 20}%, ${ink}00 ${Math.max(46, bar + 20)}%, ${ink} 96%)`;
 
-export function OpeningButton({ children, onPress, theme, kind = "primary", disabled = false, busy = false, testID }) {
+// `quiet` has no ground of its own. Its touch area reaches into the space around it, so it takes little room.
+export function OpeningButton({ children, onPress, theme, kind = "primary", role = "button", disabled = false, busy = false, testID }) {
   const primary = kind === "primary";
   return (
     <Pressable
       testID={testID}
-      accessibilityRole="button"
+      accessibilityRole={role}
       accessibilityState={{ disabled, busy }}
       disabled={disabled}
       onPress={onPress}
       style={({ pressed }) => [
         styles.button,
-        primary
-          ? { backgroundColor: theme.accent }
-          : { backgroundColor: `${theme.text}1F` },
-        (pressed || disabled) && { opacity: disabled ? 0.6 : 0.82 },
+        kind === "quiet"
+          ? styles.quiet
+          : { backgroundColor: primary ? theme.accent : `${theme.text}1F` },
+        (pressed || disabled) && { opacity: disabled || kind === "quiet" ? 0.6 : 0.82 },
       ]}
     >
       <Text maxFontSizeMultiplier={1.6} style={[styles.buttonText, { color: primary ? theme.onAccent : theme.text }]}>{children}</Text>
@@ -48,20 +49,6 @@ export function OpeningLink({ children, onPress, theme, disabled = false, role =
       style={({ pressed }) => [styles.link, (pressed || disabled) && { opacity: 0.6 }]}
     >
       <Text maxFontSizeMultiplier={1.8} style={[styles.linkText, { color: theme.soft }]}>{children}</Text>
-    </Pressable>
-  );
-}
-
-// A quiet way in under the main buttons: what it does, and one line on what to expect.
-export function OpeningAside({ title, hint, onPress, theme }) {
-  return (
-    <Pressable
-      accessibilityRole="link"
-      onPress={onPress}
-      style={({ pressed }) => [styles.aside, pressed && { opacity: 0.6 }]}
-    >
-      <Text maxFontSizeMultiplier={1.6} style={[styles.buttonText, { color: theme.text }]}>{title}</Text>
-      <Text style={[styles.asideHint, { color: theme.soft }]}>{hint}</Text>
     </Pressable>
   );
 }
@@ -115,7 +102,7 @@ export default function Opening({ art, theme, lockup, title, lead, note, childre
         bounces={false}
       >
         <View style={styles.lockup}>{lockup}</View>
-        <View style={[styles.copy, { marginTop: wide ? 24 : artHeight * 0.34 }]}>
+        <View style={[styles.copy, { marginTop: wide ? 24 : artHeight * 0.45 }]}>
           {/* Keeps the words readable over the artwork when a notice or large text moves them up. */}
           {!wide && (
             <View pointerEvents="none" style={[styles.shade, { left: -width, right: -width, bottom: -height }]}>
@@ -150,14 +137,13 @@ const styles = StyleSheet.create({
   shade: { position: "absolute", top: -88 },
   shadeEdge: { height: 96 },
   title: { fontWeight: "800" },
-  lead: { marginTop: 12, fontSize: 18, lineHeight: 26 },
-  actions: { marginTop: 24, gap: 10 },
-  button: { minHeight: 54, paddingHorizontal: 24, paddingVertical: 14, borderRadius: 28, alignItems: "center", justifyContent: "center" },
+  lead: { marginTop: 8, fontSize: 18, lineHeight: 26 },
+  actions: { marginTop: 20, gap: 8 },
+  button: { minHeight: 50, paddingHorizontal: 24, paddingVertical: 14, borderRadius: 28, alignItems: "center", justifyContent: "center" },
+  quiet: { minHeight: 44, paddingVertical: 10, marginTop: -8, marginBottom: -12 },
   buttonText: { fontSize: 17, fontWeight: "700", textAlign: "center" },
-  aside: { minHeight: 54, paddingVertical: 6, alignItems: "center", justifyContent: "center" },
-  asideHint: { marginTop: 2, fontSize: 14, lineHeight: 20, textAlign: "center" },
-  note: { marginTop: 16, fontSize: 14, lineHeight: 20 },
-  links: { marginTop: 10, flexDirection: "row", flexWrap: "wrap", columnGap: 20 },
+  note: { marginTop: 12, fontSize: 14, lineHeight: 20 },
+  links: { flexDirection: "row", flexWrap: "wrap", columnGap: 20 },
   link: { minHeight: 44, justifyContent: "center" },
   linkText: { fontSize: 14, fontWeight: "600" },
 });

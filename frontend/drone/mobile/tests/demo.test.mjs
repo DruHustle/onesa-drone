@@ -19,8 +19,12 @@ test("people who are not signed in can look around first, after the other ways i
     .slice(home.indexOf("{locked && !!notice ? ("), home.indexOf("</Opening>"))
     .split(") : (");
   assert.equal(rest.length, 0);
-  assert.doesNotMatch(savedSession, /OpeningAside/);
-  assert.match(signedOut, /title="Look around first" hint="Demo with sample data\. No account needed\."/);
-  assert.match(signedOut, /openDemo\(\(url\) => Linking\.openURL\(url\), Alert\.alert\)/);
+  assert.doesNotMatch(savedSession, /Look around first/);
+  // Only the button, announced as a link because it opens a web page.
+  assert.match(
+    signedOut,
+    /kind="quiet" role="link"\s+onPress=\{\(\) => openDemo\(\(url\) => Linking\.openURL\(url\), Alert\.alert\)\}>\s+Look around first\s+<\/OpeningButton>/,
+  );
+  assert.doesNotMatch(home, /sample data|No account needed/i);
   assert.ok(signedOut.indexOf("Plan on this device") < signedOut.indexOf("Look around first"));
 });
