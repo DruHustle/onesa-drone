@@ -28,3 +28,9 @@ test("people who are not signed in can look around first, after the other ways i
   assert.doesNotMatch(home, /sample data|No account needed/i);
   assert.ok(signedOut.indexOf("Plan on this device") < signedOut.indexOf("Look around first"));
 });
+
+test("the headline starts below the aircraft, and the demo button is a full touch target", () => {
+  const opening = readFileSync(new URL("../src/Opening.jsx", import.meta.url), "utf8");
+  assert.match(opening, /marginTop: wide \? 24 : artHeight \* 0\.45 /);
+  assert.match(opening, /quiet: \{ minHeight: 44,/);
+});
