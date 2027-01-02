@@ -11,6 +11,9 @@ test("anonymous visitors can explore synthetic examples without an API", async (
   await expect(page.getByRole("heading", { level: 1, name: "Where deliveries learn to fly." })).toBeVisible();
   await page.getByText("Synthetic example", { exact: true }).first().click();
   await expect(page.getByText(/Demo aircraft D-14/)).toBeVisible();
+  // The examples describe what the console does: a low battery stops planning; nothing waits for an inspection.
+  await expect(page.getByText(/no delivery can be planned with it until then/)).toBeVisible();
+  await expect(page.locator("main")).not.toContainText(/battery inspection|flagged for review|last known reading/);
   await expect(page.getByRole("link", { name: "Create an Onesa account" })).toHaveAttribute(
     "href", "https://account.onesa.eu/register?product=drone&platform=web&audience=user",
   );
